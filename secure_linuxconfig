@@ -333,8 +333,6 @@ CONFIG_COMPAT=y
 #
 # Boot options
 #
-# CONFIG_CMDLINE="earlycon=sbi clk_ignore_unused cma_pernuma=0x2000000 disable_bypass=false firmware_class.path=/lib/firmware/eic7x/ console=tty0 console=ttyS0,115200 rootfstype=initramfs rootwait rw earlycon selinux=0 LANG=en_US.UTF-8 audit=0"
-#2个分区,加了home分区 /dev/sda2
 CONFIG_CMDLINE="earlycon=sbi clk_ignore_unused cma_pernuma=0x2000000 disable_bypass=false firmware_class.path=/lib/firmware/eic7x/ console=tty0 console=ttyS0,115200 root=/dev/sda1 rootfstype=ext4 rootwait rw earlycon selinux=0 LANG=en_US.UTF-8 audit=0 mem=5G@0xc0000000"
 # CONFIG_CMDLINE_FALLBACK is not set
 # CONFIG_CMDLINE_EXTEND is not set
@@ -5809,6 +5807,8 @@ CONFIG_SUNRPC=y
 CONFIG_SUNRPC_GSS=y
 CONFIG_SUNRPC_BACKCHANNEL=y
 CONFIG_RPCSEC_GSS_KRB5=y
+CONFIG_RPCSEC_GSS_KRB5_ENCTYPES_AES_SHA1=y
+# CONFIG_RPCSEC_GSS_KRB5_ENCTYPES_AES_SHA2 is not set
 # CONFIG_SUNRPC_DEBUG is not set
 # CONFIG_CEPH_FS is not set
 # CONFIG_CIFS is not set
@@ -6025,14 +6025,15 @@ CONFIG_CRYPTO_AES=y
 CONFIG_CRYPTO_CBC=m
 # CONFIG_CRYPTO_CFB is not set
 CONFIG_CRYPTO_CTR=y
-# CONFIG_CRYPTO_CTS is not set
-CONFIG_CRYPTO_ECB=m
+CONFIG_CRYPTO_CTS=y
+#for CIPHER MODE
+CONFIG_CRYPTO_ECB=y
 # CONFIG_CRYPTO_HCTR2 is not set
 # CONFIG_CRYPTO_KEYWRAP is not set
 # CONFIG_CRYPTO_LRW is not set
 # CONFIG_CRYPTO_OFB is not set
 # CONFIG_CRYPTO_PCBC is not set
-# CONFIG_CRYPTO_XTS is not set
+CONFIG_CRYPTO_XTS=y
 # end of Length-preserving ciphers and modes
 
 #
