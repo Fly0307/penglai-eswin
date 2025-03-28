@@ -3,7 +3,7 @@
 # BOOT_SIZE=500M
 BOOT_SIZE=100M
 BOOT_IMG=""
-ROOT_SIZE=1500M
+ROOT_SIZE=4000M
 ROOT_IMG=""
 CHROOT_TARGET=rootfs
 BOOT_UUID="44b7cb94-f58c-4ba6-bfa4-7d2dce09a3a5"
@@ -64,7 +64,7 @@ make_rootfs_tarball()
 {
     # use $1
 #    PACKAGE_LIST="$KEYRINGS $GPU_DRIVER $BASE_TOOLS $GRAPHIC_TOOLS $XFCE_DESKTOP $BENCHMARK_TOOLS $FONTS $INCLUDE_APPS $EXTRA_TOOLS $LIBREOFFICE"
-    PACKAGE_LIST="ca-certificates cloud-guest-utils network-manager rockos-keyring u-boot-menu sudo initramfs-tools openssh-client"
+    PACKAGE_LIST="ca-certificates cloud-guest-utils network-manager rockos-keyring u-boot-menu sudo initramfs-tools openssh-client vim openssh-client"
     mmdebstrap --architectures=riscv64 \
         --include="$PACKAGE_LIST" \
         --skip check/empty \
@@ -184,6 +184,7 @@ EOF
     # Add user
     chroot "$CHROOT_TARGET" sh -c "useradd -m -s /bin/bash -G adm,cdrom,floppy,sudo,input,audio,dip,video,plugdev,netdev eswin"
     chroot "$CHROOT_TARGET" sh -c "echo 'eswin:eswin' | chpasswd"
+    chroot "$CHROOT_TARGET" sh -c "chown -R eswin:eswin /home/eswin"
 
     # Change hostname
     chroot $CHROOT_TARGET /bin/bash << EOF

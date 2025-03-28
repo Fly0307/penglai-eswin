@@ -3,3 +3,5 @@ HF106/
 secure_fs/
 *.gz
 *.cpio
+
+mnt/
