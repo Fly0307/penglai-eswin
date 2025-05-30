@@ -33,7 +33,7 @@ int attest_linux(struct tee_report_t *report, unsigned long nonce)
 {
 	struct sbiret ret = {0};
 	int retval;
-
+	dprintk("KERNEL MODULE: attest linux, report: %p _pa(report): %lx, nonce: %lx\n", report, __pa(report), nonce);
 	ret = SBI_CALL_2(SBI_SM_ATTEST_SEC_LINUX, __pa(report), nonce);
 	if (ret.error)
 	{

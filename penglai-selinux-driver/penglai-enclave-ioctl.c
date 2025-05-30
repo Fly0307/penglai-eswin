@@ -22,8 +22,8 @@ int penglai_load_and_run_linux(struct file *filep, unsigned long args)
     if(ret)
         goto out;
 
-    printk("KERNEL MODULE : hello qy\n");
-    printk("KERNEL MODULE : load linux_img: linear va: 0x%lx, and pa: 0x%lx\n", payload_bin_start, (unsigned long)(__pa(payload_bin_start)));
+    dprintk("KERNEL MODULE : hello qy\n");
+    dprintk("KERNEL MODULE : load linux_img: linear va: 0x%lx, and pa: 0x%lx\n", payload_bin_start, (unsigned long)(__pa(payload_bin_start)));
     if(copy_from_user((void*)payload_bin_start, (void*)enclave_param->bin_ptr, enclave_param->bin_size))
 	{
 		printk("KERNEL MODULE : bin copy from the user is failed\n");
@@ -31,7 +31,7 @@ int penglai_load_and_run_linux(struct file *filep, unsigned long args)
         goto out;
 	}
 
-    printk("KERNEL MODULE : load linux dtb: linear va: 0x%lx, and pa: 0x%lx\n", payload_dtb_start, (unsigned long)(__pa(payload_dtb_start)));
+    dprintk("KERNEL MODULE : load linux dtb: linear va: 0x%lx, and pa: 0x%lx\n", payload_dtb_start, (unsigned long)(__pa(payload_dtb_start)));
     if(copy_from_user((void*)payload_dtb_start, (void*)enclave_param->dtb_ptr, enclave_param->dtb_size))
 	{
 		printk("KERNEL MODULE : dtb copy from the user is failed\n");
@@ -39,7 +39,7 @@ int penglai_load_and_run_linux(struct file *filep, unsigned long args)
         goto out;
 	}
 
-    printk("KERNEL MODULE : load css file\n");
+    dprintk("KERNEL MODULE : load css file\n");
     if(enclave_param->dtb_size < sizeof(enclave_css_t))
     {
         printk("KERNEL MODULE : css file is too small\n");
@@ -53,7 +53,7 @@ int penglai_load_and_run_linux(struct file *filep, unsigned long args)
         goto out;
     }
 
-    printk("KERNEL MODULE : ecall run sec linux\n");
+    dprintk("KERNEL MODULE : ecall run sec linux\n");
     tee_sbi_param->bin_loadaddr = enclave_param->bin_loadaddr;
     tee_sbi_param->bin_size = enclave_param->bin_size;
     tee_sbi_param->dtb_loadaddr = enclave_param->dtb_loadaddr;
@@ -61,7 +61,7 @@ int penglai_load_and_run_linux(struct file *filep, unsigned long args)
 
     ret = run_linux(tee_sbi_param);
 
-    printk("KERNEL MODULE : bye\n");
+    dprintk("KERNEL MODULE : bye\n");
 
 out:
     kfree(tee_sbi_param);
@@ -74,8 +74,8 @@ int penglai_attest_linux(struct file *filep, unsigned long args)
     struct tee_report_t* report = kmalloc(sizeof(struct tee_report_t), GFP_KERNEL);
     int ret;
 
-    printk("KERNEL MODULE : hello qy\n");
-    printk("KERNEL MODULE : ecall attest sec linux\n");
+    dprintk("KERNEL MODULE : hello qy\n");
+    dprintk("KERNEL MODULE : ecall attest sec linux\n");
     ret = attest_linux(report, enclave_param->nonce);
     if(ret == -2UL){
         printk("KERNEL MODULE : TEE haven't finished boot yet\n");
@@ -83,7 +83,7 @@ int penglai_attest_linux(struct file *filep, unsigned long args)
 
     enclave_param->report = *report;
 
-    printk("KERNEL MODULE : bye\n");
+    dprintk("KERNEL MODULE : bye\n");
     kfree(report);
     return ret;
 }
