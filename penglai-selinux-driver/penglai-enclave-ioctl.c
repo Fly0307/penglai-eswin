@@ -88,6 +88,66 @@ int penglai_attest_linux(struct file *filep, unsigned long args)
     return ret;
 }
 
+int penglai_sign_random_data(struct file *filep, unsigned long args)
+{
+    struct penglai_enclave_ioctl_random_sign *report_request = (struct penglai_enclave_ioctl_random_sign *)args;
+    struct random_sign_request_t *request = kmalloc(sizeof(struct random_sign_request_t), GFP_KERNEL);
+    struct random_sign_response_t *response = kmalloc(sizeof(struct random_sign_response_t), GFP_KERNEL);
+
+    dprintk("KERNEL MODULE : ecall sign random data\n");
+    int ret;
+    if (report_request == NULL || request == NULL || response == NULL)
+    {
+        printk("KERNEL MODULE : request or response is NULL\n");
+        return -EFAULT;
+    }
+    memcpy(request, &report_request->random_sign_request, sizeof(struct random_sign_request_t));
+
+    // for debug
+    dprintk("KERNEL MODULE : random data: ");
+    printHex(request->random_data, request->random_len);
+    dprintk("\n");
+    ret = sign_random_data(request, response);
+
+    if (ret < 0)
+    {
+        printk("KERNEL MODULE : sign random data failed\n");
+        kfree(request);
+        kfree(response);
+        return ret;
+    }
+
+    dprintk("KERNEL MODULE : sign random data success\n");
+    // Copy the response back to the user space
+    memcpy(&report_request->random_sign_response, response, sizeof(struct random_sign_response_t));
+    dprintk("KERNEL MODULE : bye. ret = %d\n", ret);
+
+    kfree(request);
+    kfree(response);
+    return ret;
+}
+
+int penglai_get_secret_key(struct file *filep, unsigned long args)
+{
+    struct penglai_enclave_ioctl_get_secret_key *request = (struct penglai_enclave_ioctl_get_secret_key *)args;
+    unsigned char* secret_key = kmalloc(PRIVATE_KEY_SIZE, GFP_KERNEL);
+    int ret;
+
+    dprintk("KERNEL MODULE : ecall get secret key\n");
+    ret = read_secure_key(secret_key, PRIVATE_KEY_SIZE);
+    if (ret < 0)
+    {
+        printk("KERNEL MODULE : get secret key failed\n");
+        return ret;
+    }
+
+    // Copy the secret key back to the user space
+    memcpy(request->secure_key, secret_key, PRIVATE_KEY_SIZE);
+    dprintk("KERNEL MODULE : bye. ret = %d\n", ret);
+
+    return ret;
+}
+
 long penglai_enclave_ioctl(struct file *filep, unsigned int cmd, unsigned long args)
 {
     char ioctl_data[1024];
@@ -106,6 +166,16 @@ long penglai_enclave_ioctl(struct file *filep, unsigned int cmd, unsigned long a
         return -EFAULT;
     }
 
+    dprintk("KERNEL MODULE : ioctl sign random data, ioctl_data: %p _pa(ioctl_data): %lx\n", ioctl_data, __pa(ioctl_data));
+    dprintk("KERNEL MODULE : ioctl sign random data, ioctl_data size: %d\n", ioc_size); 
+    dprintk("KERNEL MODULE : ioctl sign random data\n");
+    dprintk("KERNEL MODULE : ioctl_data: /n");
+    for(int i = 0; i < ioc_size; i += 16)
+    {
+        printHex((unsigned char *)(ioctl_data + i), (ioc_size - i < 16) ? (ioc_size - i) : 16);
+    }
+
+
     switch (cmd)
     {
     case PENGLAI_IOC_LOAD_AND_RUN_LINUX:
@@ -113,6 +183,13 @@ long penglai_enclave_ioctl(struct file *filep, unsigned int cmd, unsigned long a
         break;
     case PENGLAI_IOC_ATTEST_LINUX:
         ret = penglai_attest_linux(filep, (unsigned long)ioctl_data);
+        break;
+    case PENGLAI_IOC_SIGN_RANDOM_DATA:
+        // for debug,print the ioctl data
+        ret = penglai_sign_random_data(filep, (unsigned long)ioctl_data);
+        break;
+    case PENGLAI_IOC_GET_SECRET_KEY:
+        ret = penglai_get_secret_key(filep, (unsigned long)ioctl_data);
         break;
     default:
         return -EFAULT;

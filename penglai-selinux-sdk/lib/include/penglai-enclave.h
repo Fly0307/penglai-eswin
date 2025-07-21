@@ -1,5 +1,8 @@
 #ifndef _PL_ENCLAVE
 #define _PL_ENCLAVE
+#ifdef __cplusplus
+extern "C" {
+#endif
 #include "elf.h"
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -24,6 +27,10 @@
     _IOR(PENGLAI_ENCLAVE_IOC_MAGIC, 0x00, struct penglai_enclave_user_param)
 #define PENGLAI_IOC_ATTEST_LINUX \
 	_IOR(PENGLAI_ENCLAVE_IOC_MAGIC, 0x01, struct penglai_enclave_ioctl_attest_tee)
+#define PENGLAI_IOC_SIGN_RANDOM_DATA \
+    _IOR(PENGLAI_ENCLAVE_IOC_MAGIC, 0x02, struct penglai_enclave_ioctl_random_sign)
+#define PENGLAI_IOC_GET_SECRET_KEY \
+    _IOR(PENGLAI_ENCLAVE_IOC_MAGIC, 0x03, struct penglai_enclave_ioctl_get_secret_key)
 
 struct penglai_enclave_user_param
 {
@@ -97,11 +104,51 @@ struct PLenclave
     struct penglai_enclave_ioctl_attest_tee attest_param;
 };
 
+
+// Structure for random data signing response
+struct random_sign_response_t
+{
+    unsigned char hash[HASH_SIZE];      // Hash of random data + device ID
+    unsigned char signature[SIGNATURE_SIZE]; // Signature of the hash
+    //TODO: for debug
+    unsigned char sm_pub_key[PUBLIC_KEY_SIZE]; // SM public key for verification
+};
+
+// Structure for random data signing request
+struct random_sign_request_t
+{
+    unsigned char random_data[32];  // Fixed size random data
+    unsigned long random_len;       // Length of random data
+};
+
+struct penglai_enclave_ioctl_random_sign
+{
+    struct random_sign_request_t random_sign_request; // Request structure containing random data
+    struct random_sign_response_t random_sign_response; // Response structure to hold the signature
+};
+
+struct penglai_enclave_ioctl_get_secret_key
+{
+    unsigned char secure_key[PRIVATE_KEY_SIZE]; // Secure key (Market ID)
+};
+
+
 void PLenclave_init(struct PLenclave *PLenclave);
 void PLenclave_finalize(struct PLenclave *PLenclave);
 int PLenclave_load_and_run(struct PLenclave *PLenclave,
                            struct elf_args *u_bin_file, unsigned long bin_loadaddr,
                            struct elf_args *u_dtb_file, unsigned long dtb_loadaddr, struct elf_args *cssFile);
 int PLenclave_attest(struct PLenclave *PLenclave, unsigned long nonce);
+int PLenclave_sign_random_data(struct PLenclave *PLenclave, 
+                                       struct random_sign_request_t *request, 
+                                       struct random_sign_response_t *response);
 
+int penglai_sign_random_data(struct random_sign_request_t *request, 
+                             struct random_sign_response_t *response);
+
+int PLenclave_get_secret_key(struct PLenclave *PLenclave, struct penglai_enclave_ioctl_get_secret_key *request);
+int penglai_get_secret_key(unsigned char* secret_key, unsigned long key_size);
+#ifdef __cplusplus
+}
+#endif
 #endif

@@ -1,5 +1,13 @@
 #!/bin/bash
+# WORK_DIR="/home/zhaoxi/ipads/ESWIN/p550/penglai-eswin" # 替换为你的$WORK_DIR路径
+
 PENGLAI_FLIES="${WORK_DIR}/source/penglai-files"
+SECURE_KERNEL="${WORK_DIR}/HF106/secure-linux-eswin"
+# SECURE_KERNEL="/home/zhaoxi/ipads/ESWIN/p550/eswin-sdk-20240910/HF106/linux-eswin"
+if [ ! -d ${PENGLAI_FLIES} ]; then
+    echo "Error: ${PENGLAI_FLIES} does not exist."
+    exit 1
+fi
 
 cd ${WORK_DIR}/penglai-selinux-driver/
 #update penglai_linux.ko
@@ -7,22 +15,35 @@ make
 echo "copy penglai_linux.ko"
 cp penglai_linux.ko ${PENGLAI_FLIES}
 
+#update penglai_secure.ko
+echo "make secure module"
+make secure
+if [ $? -ne 0 ]; then
+    echo "Error: Failed to make secure module."
+    exit 1
+fi
+echo "copy penglai_secure.ko"
+cp penglai_linux.ko ${PENGLAI_FLIES}/penglai_secure.ko
+
+echo "build penglai-selinux-sdk"
 cd ${WORK_DIR}/penglai-selinux-sdk
+make
 cp host/host ${PENGLAI_FLIES}
 
 #update dtb
 echo "copy eic7700-hifive-premier-p550.dtb"
-cp -f ${WORK_DIR}/HF106/secure-linux-eswin/debian/linux-image/boot/dtbs/linux-image-6.6.18-eic7x/eswin/eic7700-hifive-premier-p550.dtb ${PENGLAI_FLIES}
+rm -f ${PENGLAI_FLIES}/eic7700-hifive-premier-p550.dtb
+cp -f ${SECURE_KERNEL}/debian/linux-image/boot/dtbs/linux-image-6.6.18-eic7x/eswin/eic7700-hifive-premier-p550.dtb ${PENGLAI_FLIES}
 
 #update secure image
 cd ${PENGLAI_FLIES}
-echo "copy rootfs.cpio.gz"
-cp ${WORK_DIR}/source/secure-linux-eswin/rootfs.cpio.gz .
+# echo "copy rootfs.cpio.gz"
+# cp ${WORK_DIR}/source/secure-linux-eswin/rootfs.cpio.gz .
 echo "copy vmlinuz-6.6.18-eic7x"
-cp ${WORK_DIR}/HF106/secure-linux-eswin/debian/linux-image/boot/vmlinuz-6.6.18-eic7x .
+cp ${SECURE_KERNEL}/debian/linux-image/boot/vmlinuz-6.6.18-eic7x . || { echo "Error: Failed to copy vmlinuz-6.6.18-eic7x"; exit 1; }
 rm -f secure_linux.img
-cp vmlinuz-6.6.18-eic7x vmlinuz-6.6.18-eic7x.gz
-gunzip -c vmlinuz-6.6.18-eic7x.gz > secure_img.img
+cp vmlinuz-6.6.18-eic7x vmlinuz-6.6.18-eic7x.gz || { echo "Error: Failed to copy vmlinuz file"; exit 1; }
+gunzip -c vmlinuz-6.6.18-eic7x.gz > secure_img.img || { echo "Error: Failed to decompress vmlinuz file"; exit 1; }
 rm -f vmlinuz-6.6.18-eic7x.gz
 
 echo "make run.sh"

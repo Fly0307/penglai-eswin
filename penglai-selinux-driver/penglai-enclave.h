@@ -38,6 +38,8 @@
 #define SBI_SM_DEBUG_PRINT               88
 #define SBI_SM_ATTEST_SEC_LINUX          87
 #define SBI_SM_LOAD_SEC_LINUX            86
+#define SBI_SM_SIGN_RANDOM_DATA          85
+#define SBI_SM_GET_SEC_LINUX_KEY        84
 
 
 #define PRIVATE_KEY_SIZE       32
@@ -78,10 +80,31 @@ struct tee_sbi_param_t
     enclave_css_t enclave_css;
 };
 
+
+// Structure for random data signing response
+struct random_sign_response_t
+{
+    unsigned char hash[HASH_SIZE];      // Hash of random data + device ID
+    unsigned char signature[SIGNATURE_SIZE]; // Signature of the hash
+    //TODO: for debug
+    unsigned char sm_pub_key[PUBLIC_KEY_SIZE]; // SM public key for verification
+};
+
+// Structure for random data signing request
+struct random_sign_request_t
+{
+    unsigned char random_data[32];  // Fixed size random data
+    unsigned long random_len;       // Length of random data};
+};
+
+
 int load_linux(void);
 
 int run_linux(struct tee_sbi_param_t *tee_sbi_param);
 
 int attest_linux(struct tee_report_t *report, unsigned long nonce);
 
+int sign_random_data(struct random_sign_request_t *request, struct random_sign_response_t *response);
+
+int read_secure_key(unsigned char* secret_key, unsigned long key_size);
 #endif

@@ -12,5 +12,8 @@ penglai_linux-objs := penglai-enclave-driver.o \
 all:
 	make -C ${WORK_DIR}/HF106/linux-eswin CROSS_COMPILE=riscv64-linux-gnu- ARCH=riscv M=$(PWD) modules
 
+secure:
+	make -C ${WORK_DIR}/HF106/secure-linux-eswin CROSS_COMPILE=riscv64-linux-gnu- ARCH=riscv M=$(PWD) modules
+
 clean:
 	make -C ${WORK_DIR}/HF106/linux-eswin ARCH=riscv M=$(PWD) clean
