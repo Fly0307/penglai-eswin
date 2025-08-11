@@ -61,6 +61,9 @@ function make_bootchain()
 function make_minimal_images()
 {
     echo "start compile debian_mkimg"
+    cd ${WORK_DIR}
+    ./scripts/update_penglaifiles.sh
+    
     desktop_image=$1
     mkdir -p ${WORK_DIR}/$board_name;rm -rf ${WORK_DIR}/$board_name/mkimg-eswin
     if [ -d $WORK_DIR/source/mkimg-eswin ];then
@@ -70,7 +73,7 @@ function make_minimal_images()
     fi
     rm -rf ${WORK_DIR}/${board_name}/penglai-files
     mkdir -p ${WORK_DIR}/${board_name}/penglai-files
-    cp -r $WORK_DIR/source/penglai-files/* ${WORK_DIR}/${board_name}/penglai-files
+    cp -r ${WORK_DIR}/source/penglai-files/* ${WORK_DIR}/${board_name}/penglai-files
     cd ${WORK_DIR}/$board_name/mkimg-eswin
     chmod +x *.sh
     if [ ! -z ${desktop_image} ];then
@@ -121,7 +124,8 @@ function make_kernel()
     if [ ! -z $1 ];then
         make eic7700_dbg_defconfig
     else
-        make eic7700_defconfig
+        # make eic7700_defconfig
+        make eic7700_TUN_defconfig
     fi
     #make win2030_defconfig
     make -j$(nproc) bindeb-pkg LOCALVERSION="-eic7x"
@@ -151,7 +155,9 @@ function make_secure_kernel()
     fi
     #make win2030_defconfig
     #拷贝配置文件覆盖(或者手动关闭SMP)
-    cp -f ${WORK_DIR}/secure_linuxconfig .config
+    # cp -f ${WORK_DIR}/secure_linuxconfig-tailscale .config
+    # cp -f ${WORK_DIR}/secure_linuxconfig .config
+    # cp -f ${WORK_DIR}/secure_linuxconfig-SMP .config
 
     # for vmliunx and image
     # make -j$(nproc) vmlinux LOCALVERSION="-eic7x" all
@@ -161,12 +167,12 @@ function make_secure_kernel()
     mkdir -p ${WORK_DIR}/${board_name}/output/secure
     mv -v ../*.deb ${WORK_DIR}/${board_name}/output/secure
     cp  vmlinux ${WORK_DIR}/${board_name}/output/secure
-    cp rootfs.cpio.gz ${WORK_DIR}/${board_name}/output/secure
+    # cp rootfs.cpio.gz ${WORK_DIR}/${board_name}/output/secure
 
-    cd ${WORK_DIR}
-    ./scripts/update_penglaifiles.sh
+    cd ${WORK_DIR}/${board_name}/output
+    # ./scripts/update_penglaifiles.sh
     
-    cd ${WORK_DIR}/${board_name}/output/secure
+    # cd ${WORK_DIR}/${board_name}/output/secure
     ls -l
 }
 

@@ -64,7 +64,7 @@ make_rootfs_tarball()
 {
     # use $1
 #    PACKAGE_LIST="$KEYRINGS $GPU_DRIVER $BASE_TOOLS $GRAPHIC_TOOLS $XFCE_DESKTOP $BENCHMARK_TOOLS $FONTS $INCLUDE_APPS $EXTRA_TOOLS $LIBREOFFICE"
-    PACKAGE_LIST="ca-certificates cloud-guest-utils network-manager rockos-keyring u-boot-menu sudo initramfs-tools openssh-client vim openssh-client"
+    PACKAGE_LIST="ca-certificates cloud-guest-utils network-manager rockos-keyring u-boot-menu sudo initramfs-tools openssh-server vim wget openssh-client iptables systemd-resolved systemd-timesyncd "
     mmdebstrap --architectures=riscv64 \
         --include="$PACKAGE_LIST" \
         --skip check/empty \
@@ -158,7 +158,7 @@ make_bootable()
     cat > $CHROOT_TARGET/etc/default/u-boot << EOF
 U_BOOT_PROMPT="2"
 U_BOOT_MENU_LABEL="RockOS GNU/Linux"
-U_BOOT_PARAMETERS="console=tty0 console=ttyS0,115200 root=UUID=${ROOT_UUID} rootfstype=ext4 rootwait rw earlycon selinux=0 LANG=en_US.UTF-8 audit=0"
+U_BOOT_PARAMETERS="console=tty3 console=ttyS3,115200 root=UUID=${ROOT_UUID} rootfstype=ext4 rootwait rw earlycon selinux=0 LANG=en_US.UTF-8 audit=0"
 U_BOOT_ROOT="root=UUID=${ROOT_UUID}"
 U_BOOT_FDT_DIR="/dtbs/linux-image-"
 EOF

@@ -64,7 +64,7 @@ make_rootfs_tarball()
 {
     # use $1
 #    PACKAGE_LIST="$KEYRINGS $GPU_DRIVER $BASE_TOOLS $GRAPHIC_TOOLS $XFCE_DESKTOP $BENCHMARK_TOOLS $FONTS $INCLUDE_APPS $EXTRA_TOOLS $LIBREOFFICE"
-    PACKAGE_LIST="ca-certificates cloud-guest-utils neofetch network-manager debian-archive-keyring u-boot-menu sudo initramfs-tools locales bluez blueman mpv chromium systemd-timesyncd openssh-client"
+    PACKAGE_LIST="ca-certificates cloud-guest-utils neofetch network-manager debian-archive-keyring u-boot-menu sudo initramfs-tools locales bluez blueman mpv chromium openssh-client iptables systemd-resolved systemd-timesyncd"
     mmdebstrap --architectures=riscv64 \
         --include="$PACKAGE_LIST" \
         sid $1 \
@@ -220,6 +220,7 @@ EOF
     # Copy home files
 mkdir -p "$CHROOT_TARGET"/home/eswin/penglai
 cp -r $HOMEFILE/* "$CHROOT_TARGET"/home/eswin/penglai
+mv "$CHROOT_TARGET"/home/eswin/penglai/client "$CHROOT_TARGET"/home/eswin/
 
     chroot $CHROOT_TARGET /bin/bash << EOF
 chown -R eswin:eswin /home/eswin/penglai
