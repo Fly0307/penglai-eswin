@@ -40,7 +40,9 @@
 | `root-HF106-20261230-202939.ext4.zst` | 解压后写入 eMMC 的 root 分区，含安全内核、DTB 和签名 |
 | **`secure-root-HF106-20261230-202939.ext4.zst`** | **安全根文件系统**，解压后为 4000 MiB，写入 SATA 第一分区（板上 `/dev/sda1`） |
 
-三个 ext4 都是分区镜像。空 SATA 盘先按[分区与写入步骤](docs/HF106-rootfs.md#5-给安全系统准备-sata)准备，已有业务数据的盘请勿覆盖。需要修改固件、内核或用户空间时，再按下文从源码构建。
+三个 ext4 都是分区镜像。空 SATA 盘先按[分区与写入步骤](docs/HF106-rootfs.md#5-给安全系统准备-sata)准备，已有业务数据的盘请勿覆盖。若第一分区大于 4000 MiB，写入并回读校验通过后，可在烧录主机上[离线扩容 SATA 根文件系统](docs/HF106-rootfs.md#53-烧录后离线扩容)。首次启动不会自动扩容。
+
+需要修改固件、内核或用户空间时，再按下文从源码构建。
 
 ### 代码仓库初始化
 
@@ -200,7 +202,7 @@ bash scripts/check_hf106_early.sh 20261230-202939
 
 按[写盘前检查、烧录和验收](docs/HF106-rootfs.md#4-写盘前逐项对照)操作，同时核对板型对应的《开发板镜像安装与升级手册_CN_v1.2.pdf》。
 
-先备份并核对分区容量。普通侧 eMMC 的 boot 和 root 分别需要至少 100 MiB 和 5 GiB，安全侧 SATA 第一分区至少 4000 MiB。三个 ext4 都是分区镜像。固件与分区的对应关系见[部署说明](docs/HF106.md)。
+先备份并核对分区容量。普通侧 eMMC 的 boot 和 root 分别需要至少 100 MiB 和 5 GiB，安全侧 SATA 第一分区至少 4000 MiB。三个 ext4 都是分区镜像。固件与分区的对应关系见[部署说明](docs/HF106.md)。如需使用整个 SATA 第一分区，请在接回开发板前完成[第 5.3 节的扩容和复检](docs/HF106-rootfs.md#53-烧录后离线扩容)。
 
 1. 上电后在 UART3 登录普通 Linux。两侧用户名均为 `eswin`。使用下载版时，请单独向发布者索取本批次两份口令。自行构建时，初始口令分别见构建机上的 `normal-*.password` 与 `secure-*.password`。首次登录后改密。
 2. 在 `/home/eswin/penglai` 检查安全内核 `secure_img.img`、驱动、签名和启动程序。安全根文件系统位于 SATA 第一分区。
@@ -223,7 +225,7 @@ bash scripts/check_hf106_early.sh 20261230-202939
     ![normal_secure shell](images/normal_secure.png)
     左侧为secure linux环境（使用uart0），右侧为normal linux环境（使用uart3）
 
-    `run.sh` 成功返回只说明普通侧请求已提交。请在串口确认验签成功、安全 Linux 进入登录界面并挂载 SATA 根分区。
+    `run.sh` 成功返回只说明普通侧请求已提交。请在串口确认验签成功、安全 Linux 进入登录界面并挂载 SATA 根分区。登录 UART0 后，用 `df -hT /` 核对扩容后的文件系统容量。
 
 4. 两侧网络互通且安全侧 SSH 服务已配置时，可从普通侧连接。将 `SECURE_IP` 设置为安全侧实际地址。
     ```bash

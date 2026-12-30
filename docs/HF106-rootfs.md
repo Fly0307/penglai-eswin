@@ -221,7 +221,7 @@ print
 quit
 ```
 
-得到 8 GiB 的第一分区即可，剩余容量保留。当前最小系统不依赖 sda2 或 sda3。不用另外格式化。若分区未出现，等待 udev 或断开后重接，重新识别设备。
+上例得到 8 GiB 的第一分区，剩余容量保留。如需 100 GiB，先确认空盘容量大于 102401 MiB，再将上例的结束位置 `8193MiB` 改为 `102401MiB`。当前最小系统不依赖 sda2 或 sda3。不用另外格式化。若分区未出现，等待 udev 或断开后重接，重新识别设备。
 
 ### 5.2 写第一分区并回读
 
@@ -257,7 +257,50 @@ stat -c %s "$SEC"
 )
 ```
 
-`cmp` 成功时无输出。检查退出状态为 0 后正常弹出，断电接到板载 SATA。第一次启动只接这块 SATA 盘，拔下不需要的 USB 存储，避免磁盘枚举改变。镜像写入大分区后，文件系统仍为 4000 MiB。需要扩展时，先备份并验证回读，再在主机卸载该分区，检查 ext4 并按分区大小单独扩容。扩容后不能再用原镜像逐字节核对。
+`cmp` 成功时无输出。确认整个命令块退出状态为 0，才能继续。需要使用第一分区的全部容量时，先做 5.3，再按 5.4 接回开发板。保留 4000 MiB 文件系统可直接跳到 5.4。
+
+### 5.3 烧录后离线扩容
+
+**本分支首次启动不会自动扩容。** 写入后 ext4 仍为 4000 MiB。若按 5.1 建了 8 GiB 的第一分区，可以将 ext4 扩到约 8 GiB。如需更大容量，在 5.1 创建空盘分区时就要留足空间。[resize2fs](https://man7.org/linux/man-pages/man8/resize2fs.8.html) 省略大小时会使用当前分区的全部容量，不会修改分区表、占用分区外的空间或合并第二分区。
+
+只在 **Linux 烧录主机** 上对刚写入并通过 5.2 回读的 SATA 第一分区操作。在交互式 Bash 终端中沿用 5.2 的 `DISK`、`PART`、`SEC`，再次核对磁盘序列号和分区编号。确保已有备份、供电稳定、目标盘未被使用。如果桌面自动挂载了目标分区，先安全卸载并重新检查。**不要在运行中的安全系统上对已挂载的根分区执行 [e2fsck](https://man7.org/linux/man-pages/man8/e2fsck.8.html)。**
+
+```bash
+lsblk -o NAME,PATH,MODEL,SERIAL,SIZE,TYPE,FSTYPE,MOUNTPOINTS "$DISK"
+sudo blockdev --getsize64 "$PART"
+```
+
+确认 `PART` 指向该盘的 `-part1`，且容量大于 4194304000 字节，再执行整个命令块。若检查失败或提示需要修复，停止操作，核实目标及镜像，不要强制扩容。
+
+```bash
+(
+  set -euo pipefail
+  test -b "$DISK"
+  test -b "$PART"
+  test "$(lsblk -dnro TYPE "$DISK")" = disk
+  test "$(lsblk -dnro TYPE "$PART")" = part
+  test "$(lsblk -dnro PKNAME "$PART")" = "$(basename "$(readlink -f "$DISK")")"
+  test "$(cat "/sys/class/block/$(basename "$(readlink -f "$PART")")/partition")" = 1
+  mounted=$(lsblk -nr -o MOUNTPOINTS "$DISK" | tr -d '[:space:]')
+  test -z "$mounted"
+  test "$(sudo blockdev --getsize64 "$PART")" -gt 4194304000
+  test "$(sudo blkid -p -s TYPE -o value "$PART")" = ext4
+  uuid=$(blkid -p -s UUID -o value "$SEC")
+  test -n "$uuid"
+  test "$(sudo blkid -p -s UUID -o value "$PART")" = "$uuid"
+
+  sudo e2fsck -f "$PART"
+  sudo resize2fs "$PART"
+  sudo e2fsck -fn "$PART"
+  sudo env LC_ALL=C dumpe2fs -h "$PART" | grep -E '^(Block count|Block size):'
+)
+```
+
+确认复检无错误，`Block count × Block size` 应接近 `blockdev --getsize64` 显示的分区字节数。以 8 GiB 分区为例，扩容后为 `2097152 × 4096 = 8589934592` 字节。`e2fsck -f` 可能优化目录，扩容也会修改文件系统元数据，因此原镜像的逐字节比对必须在 5.2 完成。不要重新执行 5.2，否则会覆盖扩容结果和新增数据。
+
+### 5.4 接回开发板
+
+完成检查后，安全弹出硬盘，断电接到板载 SATA。第一次启动只接这块 SATA 盘，拔下不需要的 USB 存储，避免磁盘枚举改变。进入安全系统后按第 7 节确认根挂载和实际容量。
 
 ## 6. 固件与普通侧 eMMC
 
@@ -358,7 +401,8 @@ hostname
 uname -r
 cat /proc/cmdline
 findmnt -no SOURCE,FSTYPE,OPTIONS /
-lsblk -f
+lsblk -o NAME,SIZE,FSTYPE,MOUNTPOINTS /dev/sda
+df -hT /
 grep -E '^(processor|hart)' /proc/cpuinfo
 grep -E 'MemTotal|CmaTotal|CmaFree' /proc/meminfo
 sudo cat /proc/iomem
@@ -367,7 +411,9 @@ systemctl --failed
 ip -br addr
 ```
 
-预期安全根为 `/dev/sda1`、ext4、可读写。若显示 `/dev/root`，用 `findmnt -no MAJ:MIN /` 与 `lsblk -o NAME,MAJ:MIN,FSTYPE,MOUNTPOINTS` 核对。普通侧物理 hart 为 0、1、2，安全侧逻辑 CPU0 对应物理 hart 3。安全 RAM 范围为 `[0xc0000000,0x140000000)`，预留区及内核会影响可用内存，CMA 为 512 MiB。两个内核版本均为 `6.6.18-eic7x`，仅凭版本字符串不能确认模块配套。
+预期安全根为 `/dev/sda1`、ext4、可读写。若显示 `/dev/root`，用 `findmnt -no MAJ:MIN /` 与 `lsblk -o NAME,MAJ:MIN,FSTYPE,MOUNTPOINTS` 核对。完成 5.3 后，对照 `lsblk` 的第一分区容量和 `df -hT /` 的文件系统总量。8 GiB 分区的总量应接近 8 GiB，元数据、已用空间和预留块会减少可用容量。
+
+普通侧物理 hart 为 0、1、2，安全侧逻辑 CPU0 对应物理 hart 3。安全 RAM 范围为 `[0xc0000000,0x140000000)`，预留区及内核会影响可用内存，CMA 为 512 MiB。两个内核版本均为 `6.6.18-eic7x`，仅凭版本字符串不能确认模块配套。
 
 串口验收通过后再配置网络和 SSH。不要假定旧静态 IP、旧密钥、Java、业务服务或隔离目录已部署。普通侧的 `./test.sh` 另测证明接口，可能需要额外启动标识。不要以它代替串口和根挂载检查。重启或断电前先分别正常停止业务并同步两个文件系统。按板级复位设计操作，不能假定重启普通 Linux 会安全卸载 SATA。
 
@@ -400,6 +446,7 @@ ip -br addr
 | 普通侧能登录，UART0 无输出 | 先运行普通侧 run.sh。核对串口、host 和模块错误、hart 3 唤醒与签名日志 |
 | `Authenticate failed` | 核对固件授权公钥、Image、DTB、加载地址和 ccs-file 是否同批。不要关闭验签 |
 | `Waiting for root device /dev/sda1` | 核查 SATA 供电、线缆、枚举、AHCI、中断和第一分区。不要在普通侧开启同一 SATA 控制器排查 |
+| 第一分区明显大于 4000 MiB，安全侧根文件系统仍约 3.9 GiB | 核对实际根设备，确认是否漏做 5.3。已经使用的盘先备份、正常关机，离线核实分区和文件系统后再扩容，不要重刷 |
 | VFS 无法挂载、找不到 init、进入 emergency | 检查 ext4 是否写到分区、`/sbin/init`、模块和 fstab。旧盘缺 sda2、sda3 或隔离挂载时尤其常见 |
 | 只能登录，旧服务或认证接口不可用 | 最小系统未还原原业务、加密目录或启动标识，逐项迁移并单独验收 |
 
