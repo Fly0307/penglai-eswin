@@ -7,7 +7,7 @@
 
 ## 仓库结构
 
-需要编译的 Artifacts 包括 opensbi 固件、 normal Linux minimal镜像和secure Linux镜像。
+本项目构建包含 OpenSBI 和 U-Boot 的启动固件、普通 Linux 启动与根分区镜像，以及安全 Linux 根分区镜像。
 
 本分支适用于 HF106 的 3+1 配置。整板冷启动由 hart 0 引导。普通 Linux 运行后，用户执行 `./run.sh`，由安全域的 hart 3 度量和验证安全内核、设备树及其加载地址。两阶段的串口日志和核对方法见 [HF106 部署说明](docs/HF106.md)。
 
@@ -22,42 +22,91 @@
 安全 DTB 在 `0x110000000`，安全 Linux 为它保留 2 MiB，另在 `0x100000000` 保留 4 KiB 证明页。更换布局或从旧版升级时，先看[安全内存划分、签名与排错](docs/HF106-secure-memory.md)。
 
 ## 运行测试
-介绍在HF106 p550开发板上的部署并测试的过程。
+
+以下步骤适用于 HF106 P550 开发板。
+
 ### 代码仓库初始化
 
-克隆代码仓库，更新子模块，并安装编译所需依赖。
-
-下面以离线增量包为例。若已经检出本分支并同步了四个子模块，跳过导入步骤。新检出中将 `/absolute/path/to` 替换为增量包解压位置。
+首次构建请直接拉取 `p550/3plus1-2g` 和主仓库指定的四个子模块提交。下面使用浅克隆减少历史记录的下载量，开发时如需完整历史可去掉 `--depth 1 --shallow-submodules`。不需要离线增量包或另行打补丁。
 
 ```bash
-git clone https://github.com/Fly0307/penglai-eswin.git
+git clone --branch p550/3plus1-2g --depth 1 --shallow-submodules \
+    --recurse-submodules --jobs 4 https://github.com/Fly0307/penglai-eswin.git
 cd penglai-eswin
-git switch --detach 6acb804
-git submodule update --init --recursive
-bash /absolute/path/to/p550-3plus1-2g/import.sh
-git submodule status
+git submodule status --recursive
 ```
 
-确保本地有相关的交叉编译工具，脚本中默认使用riscv64-linux-gnu-gcc(gcc version 11.4.0)
-
-使用 Bash，按[制镜说明](source/mkimg-eswin/readme.txt)安装依赖。若实际工具前缀为 `riscv64-unknown-linux-gnu-`，在加载环境前设置 `export CROSS_COMPILE=riscv64-unknown-linux-gnu-`。加载环境后用 `"${CROSS_COMPILE}gcc" -dumpmachine` 检查目标为 RISC-V 64 位 Linux，再确认目标 libc 和 ABI 匹配。本次仅验证了默认工具链。`gpu` 与 `gnu` 拼写不同，请按实际编译器文件名核对。
-
-主要的编译指令都已通过脚本实现，进入工作目录`penglai-eswin`按照如下指令依次运行实现在本地编译。
-
-原版预编译镜像下载链接：https://ipads.se.sjtu.edu.cn:1313/d/616ab288e0154390856e/
-旧镜像仅供原配置参考，请勿与本分支的固件或分区镜像混用。
-
-### 编译opensbi固件
-
-在仓库根目录执行，菜单选择 `4`（HF106）。后续步骤在同一个 Bash 会话中依次执行，避免两套内核同时打包。
+更新现有检出时，先保存主仓库和子模块的本地修改，再在主仓库根目录依次执行。如果只克隆过默认分支且找不到目标分支，先执行 `git remote set-branches --add origin p550/3plus1-2g` 和 `git fetch origin`。下列命令也会初始化缺失的子模块。
 
 ```bash
-source setenv.sh
-cd ${WORK_DIR}
+git switch p550/3plus1-2g
+git pull --ff-only origin p550/3plus1-2g
+git submodule sync --recursive
+git submodule update --init --recursive
+git submodule status --recursive
+```
+
+四行状态均应以空格开头。若显示 `-`、`+` 或 `U`，先检查[子模块版本](docs/HF106.md#源码和配置核对)。普通更新按主仓库记录的提交检出，子模块处于分离 HEAD 属于正常现象。两套 Linux 共用同一远程仓库，各自使用不同的提交。
+
+[.gitmodules](.gitmodules) 的 `branch` 用于开发者主动跟踪远端分支。部署时请使用上面的命令，避免 `git submodule update --remote` 拉到尚未配套测试的提交。浅克隆可能只跟踪子模块的默认分支，开发时可按需显式拉取目标分支，例如在普通内核子模块中执行 `git fetch origin p550/3plus1-2g-linux-eswin`，核对 `FETCH_HEAD` 后再创建工作分支。
+
+### 编译环境
+
+在 Ubuntu 22.04 x86-64 上用 Bash 构建，选择不含空格的工作路径。按[制镜说明](source/mkimg-eswin/readme.txt)安装依赖。已验证 `riscv64-linux-gnu-gcc` 11.4.0。若实际工具前缀为 `riscv64-unknown-linux-gnu-`，在加载环境前设置 `export CROSS_COMPILE=riscv64-unknown-linux-gnu-`，再核对目标 libc 和 ABI。请按实际编译器文件名区分 `gpu` 与 `gnu`。
+
+在仓库根目录执行下列命令，选择 `4`（HF106），后续步骤保持在同一个 Bash 会话中。可按主机资源调整并行度。若切换了内核版本或配置，建议先将旧 `HF106/` 移到工作区外备份，避免构建脚本复用旧文件。
+
+```bash
+export JOBS=8
+source ./setenv.sh
+echo "$board_name"
+"${CROSS_COMPILE}gcc" -dumpmachine
+```
+
+确认板型为 `HF106`，编译器目标为 RISC-V 64 位 Linux。只编译固件或内核时无需准备 RockOS。需要完整制镜时，请先从下面两种方式中选择一种。
+
+### 获取 RockOS 基础文件系统
+
+两套根镜像由同一个 riscv64 用户空间分别生成。仓库不包含 `base.tar`。旧版 [预编译镜像](https://ipads.se.sjtu.edu.cn:1313/d/616ab288e0154390856e/)、整盘备份、分区 ext4 和 `rootfs.cpio.gz` 均不能直接作为 `ROCKOS_TAR`。
+
+**方式一，使用已有的可信基础包。** 向提供构建环境的团队获取已核验的 riscv64 RockOS 根目录 tar 和独立提供的校验值。解包后顶层应直接包含 `etc/`、`usr/` 等目录，保留数字 UID/GID，不含预装板级内核和 `eswin` 用户。包清单及格式要求见[制镜说明](source/mkimg-eswin/readme.txt)。将示例路径改成构建机上的绝对路径，核对摘要后再继续。
+
+```bash
+unset ALLOW_LEGACY_ROCKOS
+export ROCKOS_TAR=/absolute/path/to/base.tar
+sha256sum "$ROCKOS_TAR"
+tar -tf "$ROCKOS_TAR" | sed -n '1,12p'
+```
+
+**方式二，仅在隔离测试机上从历史软件源生成。** 没有缓存时，[制镜脚本](source/mkimg-eswin/hf106-images.sh) 可通过 mmdebstrap 从 [ISCAS RockOS 20240830 快照](https://mirror.iscas.ac.cn/rockos/20240830/) 下载软件包并组装临时 tar。该快照的签名密钥已过期，脚本使用 `trusted=yes`，软件源签名无法提供可信校验。请勿用于生产。此方式需要联网、可用的用户命名空间和 RISC-V binfmt 支持。
+
+```bash
+unset ROCKOS_TAR
+export ALLOW_LEGACY_ROCKOS=1
+```
+
+执行 `make_minimal_images` 或 `make_all` 时才开始下载。脚本退出后清理临时 tar。若要保存一份供后续离线测试复用，见[制镜说明末尾的缓存步骤](source/mkimg-eswin/readme.txt)。仅设置 `ALLOW_LEGACY_ROCKOS=1` 无法覆盖非空的 `ROCKOS_TAR`。
+
+### 完整构建或分步构建
+
+已选择板型和基础系统后，可在当前 Bash 会话中一次执行全部四步。
+
+```bash
+cd "$WORK_DIR"
+make_all
+```
+
+成功后直接跳到[镜像校验](#镜像校验)。分步构建时每一步成功后再继续，两套内核共用打包目录，请勿同时打包。以下命令均以普通用户执行。
+
+### 编译 OpenSBI 和 U-Boot 固件
+
+```bash
+cd "$WORK_DIR"
 make_bootchain
 ```
 
-编译后目录`HF106/output`中产物如下：
+构建成功后，`HF106/output/` 中应包含以下文件。
+
 ```
 bootloader_HF106.bin
 fw_payload.bin
@@ -66,14 +115,15 @@ u-boot.dtb
 ```
 
 
-### 编译normal linux
+### 编译普通 Linux
 
 ```bash
-cd ${WORK_DIR}
+cd "$WORK_DIR"
 make_kernel
 ```
 
-编译后目录`HF106/output`中产物如下：
+构建成功后，`HF106/output/` 中应包含以下文件。
+
 ```
 linux-headers-6.6.18-eic7x_6.6.18-{build_date}+_riscv64.deb
 linux-image-6.6.18-eic7x_6.6.18-{build_date}+_riscv64.deb
@@ -81,17 +131,18 @@ linux-libc-dev_6.6.18-{build_date}+_riscv64.deb
 ```
 
 
-### 编译secure linux
+### 编译安全 Linux
 
 本分支的安全 Linux 使用 SATA 第一分区 `/dev/sda1`。本步只编译内核和模块，下一步生成根文件系统。原来的 `rootfs.cpio.gz` 下载与复制步骤仅适用于旧版内置文件系统。
 
 ```bash
-cd ${WORK_DIR}
+cd "$WORK_DIR"
 make_secure_kernel
 ```
 
-编译后目录`HF106/output/secure`中产物如下：
-```bash
+构建成功后，`HF106/output/secure/` 中应包含以下文件。
+
+```text
 linux-headers-6.6.18-eic7x_6.6.18-{build_date}+_riscv64.deb
 linux-image-6.6.18-eic7x_6.6.18-{build_date}+_riscv64.deb
 linux-libc-dev_6.6.18-{build_date}+_riscv64.deb
@@ -100,18 +151,16 @@ vmlinux
 
 ### 制作启动镜像和文件系统镜像
 
-准备已核验来源的 riscv64 RockOS 基础 tar，要求见[制镜说明](source/mkimg-eswin/readme.txt)。脚本从同一份基础系统分别制作两侧 rootfs。它会自动生成 Git 忽略的 `source/penglai-files/`，包含驱动、SDK 程序、安全内核、DTB 和[签名文件](penglai-selinux-sdk/sign_tool/README.md)，无需从其他机器复制。
-
-没有基础 tar 时，隔离测试环境可将下面的 `export ROCKOS_TAR=...` 替换为 `unset ROCKOS_TAR` 和 `export ALLOW_LEGACY_ROCKOS=1`。旧版 20240830 快照签名密钥已过期，此路径使用 `trusted=yes`，跳过软件源签名验证。
+完成两套内核打包并选择上述 RockOS 来源后运行。脚本自动编译两侧驱动、SDK 和签名工具，提取安全 Image 和 DTB，生成[签名文件](penglai-selinux-sdk/sign_tool/README.md)。`source/penglai-files/` 和 `HF106/penglai-files/` 都是构建产物，无需预先复制。默认使用仓库中的公开测试密钥，仅用于测试。
 
 ```bash
-cd ${WORK_DIR}
-export ROCKOS_TAR=/absolute/path/to/base.tar
+cd "$WORK_DIR"
 make_minimal_images
 ```
 
-编译后目录`HF106/output`中产物如下：
-```bash
+构建成功后，`HF106/output/` 中应包含以下文件。
+
+```text
 boot-HF106-{build_date}-{build_time}.ext4
 root-HF106-{build_date}-{build_time}.ext4
 secure-root-HF106-{build_date}-{build_time}.ext4
@@ -119,7 +168,9 @@ normal-{build_date}-{build_time}.password
 secure-{build_date}-{build_time}.password
 ```
 
-用同一批镜像的实际时间戳替换示例值，执行离线检查。
+### 镜像校验
+
+请保留本次构建目录。用三份 ext4 文件名中相同的实际时间戳替换示例值，执行离线检查。
 
 ```bash
 cd "$WORK_DIR"
@@ -193,7 +244,7 @@ nameserver 223.5.5.5
 如果需要修改，可按照下述操作重新配置：
 ```bash
 #下载secure Linux文件系统镜像
-cd ${WORK_DIR}
+cd "$WORK_DIR"
 wget -O rootfs.cpio.gz https://ipads.se.sjtu.edu.cn:1313/f/c0ec5102ece64f6dabb4/?dl=1
 gunzip ./rootfs.cpio.gz
 
@@ -226,7 +277,7 @@ sudo find . | sudo cpio -o -H newc | gzip > ../rootfs.cpio.gz
 
 [安全环境python程序运行说明](./docs/run_python.md)
 
-对应版本为`python3.11.10`,python包含以下基础库
+下表仅列出旧版 Python 3.11.10 镜像中的软件包。当前最小 RockOS 镜像不保证包含这些版本。
 ```bash
 Package            Version
 ------------------ ----------

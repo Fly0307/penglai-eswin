@@ -7,14 +7,14 @@
 | 用途 | 地址范围 | 说明 |
 |---|---|---|
 | 安全 RAM 总范围 | `[0xc0000000, 0x140000000)` | 长度 `0x80000000`，即 2 GiB。普通 Linux 保留整段 |
-| 安全内核 Image | 从 `0xc0000000` 开始 | 入口按 2 MiB 对齐。包括 BSS 在内的有效占用必须止于证明页之前或恰好到其起点 |
+| 安全内核 Image | 从 `0xc0000000` 开始 | 入口按 2 MiB 对齐。包括 BSS 在内的有效占用必须止于证明页之前，或恰好到其起点 |
 | 证明信息 | `[0x100000000, 0x100001000)` | 固定保留 4 KiB，当前 OpenSBI 读取前 512 字节 |
 | 安全 DTB | `[0x110000000, 0x110200000)` | 固定保留 2 MiB，文件从窗口首字节加载 |
 | 安全侧 CMA | 预期 `[0x120000000, 0x140000000)` | 512 MiB 可复用连续内存池，启动时动态选址，实际范围以串口为准 |
 
-后三块都在 2 GiB 内。旧 5 GiB 版的 `0x140000000` 是**长度**，加起点得到结束地址 `0x200000000`。在本版中，`0x140000000` 是**结束地址**。旧版 DTB 地址 `0x186000000` 已越界。早期 2 GiB 版选用的 `0x120000000` 又恰好落在实测 CMA 起点。
+后三块都在 2 GiB 内。旧 5 GiB 版的 `0x140000000` 是**长度**，加起点得到结束地址 `0x200000000`。本版中 `0x140000000` 是**结束地址**。旧版 DTB 地址 `0x186000000` 已越界。早期 2 GiB 版选用的 `0x120000000` 又恰好落在实测 CMA 起点。
 
-[安全内核 setup_bootmem](../source/secure-linux-eswin/arch/riscv/mm/init.c) 先扫描 reserved-memory，之后才为外部 DTB 调用 memblock_reserve。动态 CMA 在扫描期间就可能选中 DTB 所在位置。即使启动时能读出设备树，后续分配也可能覆盖它。因此在[安全侧板级 DTS](../source/secure-linux-eswin/arch/riscv/boot/dts/eswin/eic7700-hifive-premier-p550.dts) 用两个固定 reg 提前占位。两个节点均保持映射，不加 `reusable` 或 `no-map`。
+[安全内核 setup_bootmem](../source/secure-linux-eswin/arch/riscv/mm/init.c) 先扫描 reserved-memory，之后才为外部 DTB 调用 memblock_reserve。动态 CMA 在扫描期间就可能选中 DTB 所在位置，即使启动时能读出设备树，后续分配也可能覆盖它。因此在[安全侧板级 DTS](../source/secure-linux-eswin/arch/riscv/boot/dts/eswin/eic7700-hifive-premier-p550.dts) 用两个固定 reg 提前占位。两个节点均保持映射，不加 `reusable` 或 `no-map`。
 
 证明页存放启动标记和自定义信息。[sm_attest_sec_linux](../source/opensbi-eswin/lib/sbi/sm/sm.c) 先核对前 16 字节，再读取自定义字段。保留内存不会自动生成标记。迁移此页时需同时核对安全侧写入程序、写入时机和 [TEE_CUSTOM_FIELD_SIZE](../source/opensbi-eswin/include/sm/enclave_args.h)，并确保实际写入不越过页尾。
 
@@ -48,7 +48,7 @@ bash scripts/check_hf106_early.sh "$T"
 
 本次 `20261230-163612` 的安全 Image 头声明的有效占用结束于 `0xc1a6d000`。QEMU 显示两段固定预留均为 non-reusable，512 MiB CMA 从 `0x120000000` 开始。另用 QEMU 监视器在内存初始化后从 `0x110000000` 回读了 146005 字节，与镜像内 DTB 完全一致。这是一次早期采样，后续仍需做负载测试。
 
-上板冷启动后先在普通侧用 `sudo cat /proc/iomem` 核对安全区已保留，再执行 `./run.sh`，同时查看两路串口。
+上板冷启动后，先在普通侧用 `sudo cat /proc/iomem` 核对安全区已保留，再执行 `./run.sh`，同时查看两路串口。
 
 | 现象 | 优先检查 |
 |---|---|

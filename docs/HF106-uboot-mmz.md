@@ -1,6 +1,6 @@
 # HF106 部署后修改 U-Boot、保存环境变量与调整 MMZ
 
-适用于 HiFive Premier P550（HF106，16 GiB），以 `p550/3plus1-2g` 分支的 `21fba17` 和[部署说明](HF106.md)中的四个子模块为基线。示例保持普通域 hart 0–2、安全域 hart 3、安全内存 2 GiB。以下三项可以分开做，建议每次只改一项。
+适用于 HiFive Premier P550（HF106，16 GiB），以 `p550/3plus1-2g` 分支[部署说明](HF106.md#源码和配置核对)中列出的四个子模块提交为准。示例保持普通域 hart 0–2、安全域 hart 3、安全内存 2 GiB。下面三项可以分开做，建议每次只改一项。
 
 | 需求 | 最小改动 | 需要更新的内容 |
 |---|---|---|
@@ -25,7 +25,7 @@
 | 覆盖范围 | `[0xD80000, 0xE00000)`，不含结束地址 |
 | 冗余环境 | `CONFIG_SYS_REDUNDAND_ENVIRONMENT` 未启用，仅一份 |
 
-构建机上使用下列命令核实自己的版本。若板上是厂商其他版本或存储布局不同，先确认其环境后端、分区边界、擦除粒度和固件升级范围。不要把表中的偏移直接用于裸写 Flash。
+在构建机上用下面命令核实自己的版本。若板上是厂商其他版本或存储布局不同，先确认其环境后端、分区边界、擦除粒度和固件升级范围。不要把表中的偏移直接用于裸写 Flash。
 
 ```bash
 grep -E 'CONFIG_(CMD_SAVEENV|ENV_IS_IN_SPI_FLASH|ENV_SPI_(BUS|CS)|ENV_(OFFSET|SIZE|SECT_SIZE)|SYS_REDUNDAND_ENVIRONMENT)' HF106/uboot-eswin/.config
@@ -67,7 +67,7 @@ riscv64-linux-gnu-nm HF106/uboot-eswin/u-boot | grep -E 'env_sf_(load|save)$'
 
 ### 将当前环境另存为文本文件（可选）
 
-串口日志已经足够逐项核对原值。需要文件时，本版也编入了 `env export` 和 FAT 写入命令。以下示例仅适用于已经确认 USB 盘是 `usb 0:1` 的 FAT 分区、目标文件不存在，且 `0x90000000` 起至少 512 KiB 可作临时缓冲区的情况。该地址也被本板更新脚本和 fastboot 使用。先执行 `bdinfo` 并核对当前内存用途，不要在升级、下载或加载镜像期间复用它。
+串口日志已经足够逐项核对原值。需要文件时，本版也编入了 `env export` 和 FAT 写入命令。下面示例仅适用于已经确认 USB 盘是 `usb 0:1` 的 FAT 分区、目标文件不存在，且 `0x90000000` 起至少 512 KiB 可作临时缓冲区的情况。该地址也被本板更新脚本和 fastboot 使用。先执行 `bdinfo` 并核对当前内存用途，不要在升级、下载或加载镜像期间复用它。
 
 ```text
 usb start
@@ -78,7 +78,7 @@ fatwrite usb 0:1 0x90000000 HF106ENV.TXT ${filesize}
 fatls usb 0:1
 ```
 
-每条检查成功后再进行下一条，特别是导出失败时不要沿用旧的 `filesize`。文本文件是运行时变量快照，可能包含板卡标识和临时地址，不能作为原始 SPI 镜像烧写或直接套用到另一块板。导出会设置 `filesize`，建议复位后再进行单独的持久化操作。
+每条检查成功后再进行下一条，特别是导出失败时不要沿用旧的 `filesize`。文本文件是运行时变量快照，可能包含板卡标识和临时地址，不能作为原始 SPI 镜像烧写，也不能直接套用到另一块板。导出会设置 `filesize`，建议复位后再进行单独的持久化操作。
 
 ### 保存失败或升级后变量不生效
 
@@ -134,6 +134,16 @@ sha256sum HF106/output/bootloader_HF106.bin
 
 ## 3. 缩小或移除普通侧 MMZ
 
+**默认保持 2 GiB。** MMZ（Media Memory Zone）是 ESWIN 为视频缓冲区等用途划出的专用物理内存池。空闲时，这块固定预留也不能供普通 Linux 应用直接使用。只有普通侧确实需要更多通用内存时，才考虑下面两种改法。
+
+| 选择 | MMZ 大小 | 普通侧理论容量¹ | 相对默认释放 | 适用条件 |
+|---|---:|---:|---:|---|
+| 保持默认 | 2 GiB | 12 GiB | 0 | 设备依赖或峰值用量尚未确认 |
+| 方案 A | 512 MiB | 13.5 GiB | 1.5 GiB | 仍需 MMZ，且实际并发负载在小池上通过验证 |
+| 方案 B | 0 | 14 GiB | 2 GiB | 已确认业务不使用 MMZ、VB 及下述 SCPU 分配路径 |
+
+¹ 按板载 16 GiB 减去安全域 2 GiB 和 MMZ 计算，尚未扣除内核及其他固定预留。两种方案都只增加普通侧可用内存。
+
 ### 先确认是哪一块内存
 
 当前[普通侧板级 DTS](../source/linux-eswin/arch/riscv/boot/dts/eswin/eic7700-hifive-premier-p550.dts)中，`/reserved-memory/mmz_nid_0_part_0` 带 `no-map`，由 [ESWIN 保留内存驱动](../source/linux-eswin/drivers/memory/eswin/eswin_memblock.c)接管。源文件附近还有注释掉的旧方案和过时的「6G」标注。以实际编译的 DTB 为准。
@@ -167,17 +177,21 @@ mmz_nid_0_part_0 {
 };
 ```
 
-**方案 A：缩到 512 MiB。** 仅将该块中的 `reg` 改为下行，起点保持不变，理论释放 1.5 GiB。四个单元依次是起始地址高、低 32 位和长度高、低 32 位。自定义其他大小时要满足 `eswin_rsvmem_init_reserved_mem()` 的起点和长度对齐要求。
+**方案 A 将 MMZ 缩到 512 MiB。** 仅将该块中的 `reg` 改为下行，起点保持不变。四个单元依次是起始地址高、低 32 位和长度高、低 32 位。自定义其他大小时要满足 `eswin_rsvmem_init_reserved_mem()` 的起点和长度对齐要求。
 
 ```dts
 reg = <0x4 0x0 0x0 0x20000000>;
 ```
 
-**方案 B：全部移除。** 删除上面整个 `mmz_nid_0_part_0 { ... };` 节点，理论释放 2 GiB。保留外层 `reserved-memory` 及其他子节点，勿对整个文件批量替换 `0x80000000`。两种方案都不需要调整安全域 PMP、签名加载地址、U-Boot 的内存大小或安全系统的 `mem=2G`。
+缩小后仍保留同名 heap。单次大块分配或多个服务同时申请缓冲区时，可能出现分配失败、视频丢帧或业务启动失败。即使普通 Linux 的可用内存充足，专用池也可能耗尽。请按第 4 节验证实际峰值负载。
+
+**方案 B 完全移除 MMZ。** 删除上面整个 `mmz_nid_0_part_0 { ... };` 节点。保留外层 `reserved-memory` 及其他子节点，勿对整个文件批量替换 `0x80000000`。不要将长度填成零，驱动会拒绝零长度内存块。此方案会失去上述 heap 和 VB 设备。
+
+两种方案都不需要调整安全域 PMP、签名加载地址、U-Boot 的内存大小或安全系统的 `mem=2G`。如需分别试验，建议从相同的默认 DTS 开始，每次使用新的输出目录和不同的测试文件名。
 
 ### 只编译测试用的普通侧 DTB
 
-构建机上使用独立输出目录，不覆盖现有 `HF106/output`。以下假定普通内核仍使用 `eic7700_TUN_defconfig`。若已换内核版本或配置，使用与板上内核配套的源码、配置和 DTB。
+构建机上使用独立输出目录，不覆盖现有 `HF106/output`。下面假定普通内核仍使用 `eic7700_TUN_defconfig`。若已换内核版本或配置，使用与板上内核配套的源码、配置和 DTB。
 
 ```bash
 export ARCH=riscv CROSS_COMPILE=riscv64-linux-gnu-
@@ -203,7 +217,7 @@ fdtget -tx "$dtb" /reserved-memory/mmz_nid_0_part_0 reg
 
 1. 在普通 Linux 执行 `findmnt /boot`、`lsblk -f`，确认 eMMC 的 boot 分区已正确挂载。先记录第 4 节的基线。检查 `/boot/extlinux/extlinux.conf` 中当前启动项。本分支的启动项使用 `fdtdir /dtbs/linux-image-6.6.18-eic7x/`。[U-Boot 的 extlinux 解析](../source/uboot-eswin/boot/pxe_utils.c)会把它与 `fdtfile` 拼接。若板上使用显式 `fdt`、FIT 或其他启动脚本，先按实际机制确认选树方式，以下临时切换不一定生效。
 
-2. 将构建机上 `$dtb` 指向的文件传到普通 Linux 的 `/tmp/hf106-mmz-test.dtb`。比对两端 SHA-256。以下命令在普通 Linux 执行，仅新增一个测试文件，若目的文件已存在，请换一个新名称并同步修改下一步命令。
+2. 将构建机上 `$dtb` 指向的文件传到普通 Linux 的 `/tmp/hf106-mmz-test.dtb`。比对两端 SHA-256。下面命令在普通 Linux 执行，仅新增一个测试文件。若目的文件已存在，请换一个新名称并同步修改下一步命令。
 
    ```bash
    dest=/boot/dtbs/linux-image-6.6.18-eic7x/eswin/hf106-mmz-test.dtb
@@ -244,20 +258,45 @@ git commit -m "Pin HF106 Linux with adjusted MMZ"
 
 ## 4. 上板验收与回退
 
-普通 Linux 在修改前后分别执行以下命令并保存输出。
+### 判断实际加载了哪份设备树
+
+先用默认 2 GiB 配置保存基线，再用候选 DTB 启动，在普通 Linux 上重复以下检查。设备树的 `reg` 按大端字节顺序显示。
 
 ```bash
 grep -E '^(processor|hart)' /proc/cpuinfo
 grep -E '^(MemTotal|CmaTotal|CmaFree):' /proc/meminfo
 ls -1 /proc/device-tree/reserved-memory/
 od -An -tx1 /proc/device-tree/reserved-memory/reservedtmemory@c0000000/reg
+mmz=/proc/device-tree/reserved-memory/mmz_nid_0_part_0
+if [ -d "$mmz" ]; then
+    od -An -tx1 "$mmz/reg"
+else
+    echo "MMZ node absent"
+fi
 sudo cat /proc/iomem
 sudo dmesg | grep -Ei 'reserved mem|eswin_rsvmem|mmz|No VB memory|cma|scpu'
 ls -l /dev/dma_heap/
+if [ -e /proc/umap/vb ]; then sudo cat /proc/umap/vb; fi
 ```
 
-- 比较 `MemTotal` 的增量和 heap 设备。方案 A 的 heap 应仍可分配，方案 B 的目标节点和 heap 应消失。`MemFree` 会随运行负载变化，不宜作为主要判据。
-- 确认普通侧为 hart 0、1、2，安全区预留仍在（`/proc/device-tree/reserved-memory/reservedtmemory@c0000000/reg` 的原始字节应为 `00000000 c0000000 00000000 80000000`，大端序），再按[原启动顺序](HF106.md)运行 `run.sh`，检查度量、验签、hart 3 和 SATA 根挂载。对使用的 SCPU、NPU、视频等业务实际执行分配和读写测试。若出现回归，恢复原 DTB 或改试较大的 MMZ。
+确认 `/proc/device-tree/reserved-memory/` 可读后，对照下表。为便于阅读，表中将每四个字节合为一组。
+
+| 配置 | MMZ 的 `reg` | 驱动正常时的预期结果 |
+|---|---|---|
+| 默认 | `00000004 00000000 00000000 80000000` | 日志显示 2048 MiB，同名 heap 和 `/dev/mmz_vb` 存在 |
+| 方案 A | `00000004 00000000 00000000 20000000` | 日志显示 512 MiB，同名 heap 和 `/dev/mmz_vb` 仍存在 |
+| 方案 B | 节点不存在 | 同名 heap 和 `/dev/mmz_vb` 消失，当前内核可能打印上述 `No VB memory block` 日志 |
+
+### 验证内存收益和业务影响
+
+1. 比较同一内核下的 `MemTotal`，增量应接近第 3 节预估值。内核管理开销可能造成差异。`MemFree` 随负载变化，不宜作为主要判据。若节点仍为默认值，先检查串口中实际加载的 DTB 路径。
+2. 确认普通侧为 hart 0、1、2，安全区预留仍在（`reservedtmemory@c0000000/reg` 应为 `00000000 c0000000 00000000 80000000`），再按[原启动顺序](HF106.md)运行 `run.sh`，检查度量、验签、hart 3 和 SATA 根挂载。
+3. 在默认配置和方案 A 下，用实际业务同时运行最高分辨率、最大路数的视频任务及需要的 NPU、SCPU 任务。分别在空闲、峰值和停止后读取 `/proc/umap/vb`（若存在），对照 `total size` 和 `free mem size`，并检查分配、读写和释放能否完成。该接口显示十六进制字节数，**只读即可**，写入会触发 [VB 驱动](../source/linux-eswin/drivers/memory/eswin/es_mmz_vb/mmz_vb.c)释放缓冲池。
+4. 在方案 B 下运行计划保留的全部业务，确认没有服务依赖已移除的设备。检查日志中有无新增的 `dmabuf-heap alloc from kernel fail`、内存分配错误或设备超时。仅能正常登录无法证明外设可用。
+
+### 回退条件
+
+- 安全区或 hart 分配不符时，停止启动安全侧。验签失败、必要外设不可用或高负载下出现分配失败时，恢复原 2 GiB DTB 并复测。临时试启动且未保存环境时，复位即可。已保存时按第 3 节恢复原 `fdtfile`。
 - 保存环境后至少验证一次断电重启。固件回退、环境回退和普通侧 DTB 回退分别处理。仅恢复其中一项可能仍沿用旧的启动参数或文件路径。
 
-**离线验证范围。** 独立副本中已编译第 2 节两处改动，确认日志字符串和默认变量进入 `u-boot.bin`、`fw_payload.bin` 和 `bootloader_HF106.bin`。单独重编的原始普通侧 DTB 与本分支现有产物逐字节一致。两种 MMZ 示例均已编译，反编译对比只改变目标节点。尚未在实体板上写入 SPI、测量可用内存或验证外设。原分支默认固件和 MMZ 配置保持不变。
+**离线验证范围。** 此前在独立副本中已编译第 2 节两处改动，确认日志字符串和默认变量进入 `u-boot.bin`、`fw_payload.bin` 和 `bootloader_HF106.bin`。单独重编的原始普通侧 DTB 与本分支现有产物逐字节一致。两种 MMZ 示例均已编译，反编译对比只改变目标节点。尚未在实体板上写入 SPI、测量可用内存或验证外设。原分支默认固件和 MMZ 配置保持不变。
