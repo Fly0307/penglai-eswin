@@ -8,7 +8,7 @@
 
 ### 下载并校验预编译镜像
 
-[打开 Seafile 的 HF106 双系统镜像目录](https://ipads.sjtu.edu.cn:1313/library/3815b851-8481-4362-9012-29300cde4e56/IPADS/penglai/ESWIN/HF106-P550-3plus1-2g-af1f610-20261230-202939)（需 IPADS 资料库读权限）。本批次 `20261230-202939` 对应提交 `af1f610`，仅供开发板测试。若打不开目录，请向发布者申请访问权限。请单独获取两侧 `eswin` 的初始口令，首次登录后分别修改。
+[打开 Seafile 的 HF106 双系统镜像目录](https://ipads.sjtu.edu.cn:1313/d/0469a42d0ab14da7a636/)（无需登录 Seafile）。本批次 `20261230-202939` 对应提交 `af1f610`，仅供开发板测试。请向发布者单独获取两侧 `eswin` 的初始口令，首次登录后分别修改。
 
 **SATA 安全根文件系统已包含在内。** `secure-root-HF106-20261230-202939.ext4.zst` 下载约 122 MiB，解压后为 4000 MiB。它包含最小 RockOS、systemd 和安全侧模块，`/etc/fstab` 指定 `/dev/sda1`。空盘先按第 5 节建立第一分区。普通 root 内的 `secure_img.img` 是安全内核，不能代替 SATA 根文件系统。
 

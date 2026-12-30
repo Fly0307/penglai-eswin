@@ -29,7 +29,7 @@
 
 ### 直接下载镜像部署
 
-[下载 HF106 预编译镜像（Seafile，约 276 MiB）](https://ipads.sjtu.edu.cn:1313/library/3815b851-8481-4362-9012-29300cde4e56/IPADS/penglai/ESWIN/HF106-P550-3plus1-2g-af1f610-20261230-202939) · [校验与解压](docs/HF106-rootfs.md#下载并校验预编译镜像) · [烧录与启动](docs/HF106-rootfs.md#4-写盘前逐项对照)
+[下载 HF106 预编译镜像（Seafile 公开分享，约 276 MiB）](https://ipads.sjtu.edu.cn:1313/d/0469a42d0ab14da7a636/) · [校验与解压](docs/HF106-rootfs.md#下载并校验预编译镜像) · [烧录与启动](docs/HF106-rootfs.md#4-写盘前逐项对照)
 
 批次 `20261230-202939` 基于 [af1f610](https://github.com/Fly0307/penglai-eswin/tree/af1f6106e6f48000e25d47a9641f5fed08e05783)，适用于 16 GiB P550 HF106。下载全部 8 个文件，向发布者单独获取两侧初始口令。无需编译、下载 `base.tar` 或另做安全 rootfs。该批次已通过离线检查和 QEMU 早期内存检查，仍需实板验收。
 

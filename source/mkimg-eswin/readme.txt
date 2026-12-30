@@ -1,6 +1,6 @@
 # HF106 预编译镜像（p550/3plus1-2g，af1f610）
-https://ipads.sjtu.edu.cn:1313/library/3815b851-8481-4362-9012-29300cde4e56/IPADS/penglai/ESWIN/HF106-P550-3plus1-2g-af1f610-20261230-202939
-下载全部 8 个文件，按 ../../docs/HF106-rootfs.md 第 1 节或随包 README.md 校验、解压。
+https://ipads.sjtu.edu.cn:1313/d/0469a42d0ab14da7a636/
+无需登录 Seafile。下载全部 8 个文件，按 ../../docs/HF106-rootfs.md 第 1 节或随包 README.md 校验、解压。
 本批 T=20261230-202939。无需另做 rootfs。secure-root-HF106-20261230-202939.ext4.zst
 解压后是 4000 MiB 的安全根文件系统，写入 SATA 第一分区。空盘准备见指南第 5 节。
 禁止把 .zst 直接烧录，禁止把分区镜像写入整盘。下载版的两份初始口令由发布者单独提供。
