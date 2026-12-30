@@ -27,7 +27,20 @@
 
 ## 运行测试
 
-以下步骤适用于 HF106 P550 开发板。
+### 直接下载镜像部署
+
+[下载 HF106 预编译镜像（Seafile，约 276 MiB）](https://ipads.sjtu.edu.cn:1313/library/3815b851-8481-4362-9012-29300cde4e56/IPADS/penglai/ESWIN/HF106-P550-3plus1-2g-af1f610-20261230-202939) · [校验与解压](docs/HF106-rootfs.md#下载并校验预编译镜像) · [烧录与启动](docs/HF106-rootfs.md#4-写盘前逐项对照)
+
+批次 `20261230-202939` 基于 [af1f610](https://github.com/Fly0307/penglai-eswin/tree/af1f6106e6f48000e25d47a9641f5fed08e05783)，适用于 16 GiB P550 HF106。下载全部 8 个文件，向发布者单独获取两侧初始口令。无需编译、下载 `base.tar` 或另做安全 rootfs。该批次已通过离线检查和 QEMU 早期内存检查，仍需实板验收。
+
+| 下载文件 | 烧录目标 |
+|---|---|
+| `bootloader_HF106.bin` | SPI NOR |
+| `boot-HF106-20261230-202939.ext4.zst` | 解压后写入 eMMC 的 boot 分区 |
+| `root-HF106-20261230-202939.ext4.zst` | 解压后写入 eMMC 的 root 分区，含安全内核、DTB 和签名 |
+| **`secure-root-HF106-20261230-202939.ext4.zst`** | **安全根文件系统**，解压后为 4000 MiB，写入 SATA 第一分区（板上 `/dev/sda1`） |
+
+三个 ext4 都是分区镜像。空 SATA 盘先按[分区与写入步骤](docs/HF106-rootfs.md#5-给安全系统准备-sata)准备，已有业务数据的盘请勿覆盖。需要修改固件、内核或用户空间时，再按下文从源码构建。
 
 ### 代码仓库初始化
 
@@ -71,7 +84,7 @@ echo "$board_name"
 
 ### 获取 RockOS 基础文件系统
 
-两套根镜像由同一个 riscv64 用户空间分别生成。仓库不包含 `base.tar`。旧版 [预编译镜像](https://ipads.se.sjtu.edu.cn:1313/d/616ab288e0154390856e/)、整盘备份、分区 ext4 和 `rootfs.cpio.gz` 均不能直接作为 `ROCKOS_TAR`。
+两套根镜像由同一个 riscv64 用户空间分别生成。仓库不包含 `base.tar`。[预编译镜像](#直接下载镜像部署)、整盘备份、分区 ext4 和 `rootfs.cpio.gz` 均不能直接作为 `ROCKOS_TAR`。
 
 **方式一，使用已有的可信基础包。** 向提供构建环境的团队获取已核验的 riscv64 RockOS 根目录 tar 和独立提供的校验值。解包后顶层应直接包含 `etc/`、`usr/` 等目录，保留数字 UID/GID，不含预装板级内核和 `eswin` 用户。包清单及格式要求见[制镜说明](source/mkimg-eswin/readme.txt)。将示例路径改成构建机上的绝对路径，核对摘要后再继续。
 
@@ -174,23 +187,23 @@ secure-{build_date}-{build_time}.password
 
 ### 镜像校验
 
-请保留本次构建目录。用三份 ext4 文件名中相同的实际时间戳替换示例值，执行离线检查。
+下载版按[预编译镜像校验步骤](docs/HF106-rootfs.md#下载并校验预编译镜像)操作。以下脚本仅适用于自行构建且保留完整构建目录的情况。用三份 ext4 文件名中相同的实际时间戳替换示例值，执行离线检查。
 
 ```bash
 cd "$WORK_DIR"
-bash scripts/check_hf106.sh 20261230-163612
+bash scripts/check_hf106.sh 20261230-202939
 # 可选，使用 qemu-system-riscv64 检查安全内核早期内存分配
-bash scripts/check_hf106_early.sh 20261230-163612
+bash scripts/check_hf106_early.sh 20261230-202939
 ```
 
 ### 镜像烧录启动
 
-参考文档《开发板镜像安装与升级手册_CN_v1.2.pdf》进行烧录
+按[写盘前检查、烧录和验收](docs/HF106-rootfs.md#4-写盘前逐项对照)操作，同时核对板型对应的《开发板镜像安装与升级手册_CN_v1.2.pdf》。
 
 先备份并核对分区容量。普通侧 eMMC 的 boot 和 root 分别需要至少 100 MiB 和 5 GiB，安全侧 SATA 第一分区至少 4000 MiB。三个 ext4 都是分区镜像。固件与分区的对应关系见[部署说明](docs/HF106.md)。
 
-1. 上电正常启动后会进入到normal Linux的终端登录界面中。两侧用户名均为 `eswin`，初始口令分别见构建机上的 `normal-*.password` 与 `secure-*.password`。首次登录后改密。
-2. 进入终端后位于`/home/eswin`目录下，可以查看到当前目录有一个`penglai`目录，包含secure linux的镜像、penglai驱动和相关启动程序
+1. 上电后在 UART3 登录普通 Linux。两侧用户名均为 `eswin`。使用下载版时，请单独向发布者索取本批次两份口令。自行构建时，初始口令分别见构建机上的 `normal-*.password` 与 `secure-*.password`。首次登录后改密。
+2. 在 `/home/eswin/penglai` 检查安全内核 `secure_img.img`、驱动、签名和启动程序。安全根文件系统位于 SATA 第一分区。
     ```bash
     eswin@hf106-normal:~$ ls
     penglai

@@ -1,3 +1,10 @@
+# HF106 预编译镜像（p550/3plus1-2g，af1f610）
+https://ipads.sjtu.edu.cn:1313/library/3815b851-8481-4362-9012-29300cde4e56/IPADS/penglai/ESWIN/HF106-P550-3plus1-2g-af1f610-20261230-202939
+下载全部 8 个文件，按 ../../docs/HF106-rootfs.md 第 1 节或随包 README.md 校验、解压。
+本批 T=20261230-202939。无需另做 rootfs。secure-root-HF106-20261230-202939.ext4.zst
+解压后是 4000 MiB 的安全根文件系统，写入 SATA 第一分区。空盘准备见指南第 5 节。
+禁止把 .zst 直接烧录，禁止把分区镜像写入整盘。下载版的两份初始口令由发布者单独提供。
+
 # HF106 烧录 boot 和 root 分区
 先按厂商手册备份和核对已有分区表。以下示例仅适用于已有 boot 和 root 分区的 eMMC。
 将 T 替换为同一批构建时间戳。boot 至少 100 MiB，root 至少 5 GiB。
@@ -6,13 +13,13 @@
 fastboot usb 0
 
 -> host
-fastboot flash boot boot-HF106-T.ext4
-fastboot flash root root-HF106-T.ext4
+fastboot -S 128M flash boot boot-HF106-T.ext4
+fastboot -S 128M flash root root-HF106-T.ext4
 
 -> in boot
 boot
 
-登录用户 eswin，普通侧口令见 normal-T.password，安全侧口令见 secure-T.password。
+登录用户 eswin。自行构建时，普通侧口令见 normal-T.password，安全侧口令见 secure-T.password。
 
 # mkrootfs.sh（旧入口，HF106 构建请看下节）
 需要在debian环境下运行
