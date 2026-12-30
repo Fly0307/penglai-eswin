@@ -1,5 +1,6 @@
 #include "penglai-enclave-ioctl.h"
 #include "syscall.h"
+#include "tee_layout.h"
 
 void printHex(unsigned char *c, int n)
 {
@@ -13,10 +14,21 @@ void printHex(unsigned char *c, int n)
 int penglai_load_and_run_linux(struct file *filep, unsigned long args)
 {
     struct penglai_enclave_user_param *enclave_param = (struct penglai_enclave_user_param *)args;
-    unsigned long payload_bin_start = (unsigned long)(__va(enclave_param->bin_loadaddr));
-    unsigned long payload_dtb_start = (unsigned long)(__va(enclave_param->dtb_loadaddr));
-    struct tee_sbi_param_t *tee_sbi_param = kmalloc(sizeof(struct tee_sbi_param_t), GFP_KERNEL);
+    unsigned long payload_bin_start, payload_dtb_start;
+    struct tee_sbi_param_t *tee_sbi_param;
     int ret;
+
+    /* Validate before opening PMP access or copying into physical memory. */
+    if (!tee_payload_fits(enclave_param->bin_loadaddr, enclave_param->bin_size,
+                          enclave_param->dtb_loadaddr, enclave_param->dtb_size) ||
+        enclave_param->css_size != sizeof(enclave_css_t))
+        return -EINVAL;
+
+    payload_bin_start = (unsigned long)__va(enclave_param->bin_loadaddr);
+    payload_dtb_start = (unsigned long)__va(enclave_param->dtb_loadaddr);
+    tee_sbi_param = kmalloc(sizeof(*tee_sbi_param), GFP_KERNEL);
+    if (!tee_sbi_param)
+        return -ENOMEM;
 
     ret = load_linux();
     if(ret)
@@ -40,12 +52,6 @@ int penglai_load_and_run_linux(struct file *filep, unsigned long args)
 	}
 
     dprintk("KERNEL MODULE : load css file\n");
-    if(enclave_param->dtb_size < sizeof(enclave_css_t))
-    {
-        printk("KERNEL MODULE : css file is too small\n");
-        ret = -EFAULT;
-        goto out;
-    }
     if(copy_from_user(&(tee_sbi_param->enclave_css), (void*)enclave_param->css_ptr, sizeof(enclave_css_t)))
     {
         printk("KERNEL MODULE : css copy from the user is failed\n");

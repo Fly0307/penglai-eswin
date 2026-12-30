@@ -39,6 +39,6 @@ exec ./host attest -nonce "${1:-0x1234}"
 TEST
 chmod +x "$stage/"*.sh
 "$sdk/sign_tool/penglai_sign" sign -image "$stage/secure_img.img" -imageaddr 0xc0000000 \
-    -dtb "$stage/$dtb" -dtbaddr 0x120000000 -key "$key" -out "$stage/ccs-file"
+    -dtb "$stage/$dtb" -dtbaddr 0x110000000 -key "$key" -out "$stage/ccs-file"
 test "$(stat -c %s "$stage/ccs-file")" = 160
 cp -a "$stage/." "$out/"

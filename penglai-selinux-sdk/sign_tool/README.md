@@ -2,7 +2,7 @@
 
 在主仓库中完成两套内核编译后，运行 `make_minimal_images`。也可在加载 `setenv.sh` 的环境中单独执行 `"$WORK_DIR/scripts/update_penglaifiles.sh"` 重新生成暂存文件。后者不更新已制成的 ext4。
 
-脚本在临时目录中用本机 GCC、ar 和 OpenSSL 3 开发库构建 penglai_sign，重新编译静态库。输入为解压后的安全内核和匹配的安全 DTB，加载地址分别为 `0xc0000000` 和 `0x120000000`。输出 `ccs-file` 长 160 字节。签名工具自检通过后才发布到暂存目录。
+脚本在临时目录中用本机 GCC、ar 和 OpenSSL 3 开发库构建 penglai_sign，重新编译静态库。输入为解压后的安全内核和匹配的安全 DTB，加载地址分别为 `0xc0000000` 和 `0x110000000`。输出 `ccs-file` 长 160 字节。签名工具自检通过后才发布到暂存目录。
 
 默认使用 eswin-test 下的历史实验密钥。可将 PENGLAI_SIGN_KEY 设为外部测试密钥文件的绝对路径。对应公钥必须出现在 OpenSBI 的 authorized_keys 中。换密钥时同步维护固件、签名和部署产物。仓库已经包含测试私钥，不能用于生产。不要在日志、交付包或镜像中包含私钥。
 
@@ -76,7 +76,7 @@ cd test_dir
 
 ../penglai_sign sign \
         -image sec-image -imageaddr 0xc0000000 \
-        -dtb sec-dtb.dtb -dtbaddr 0x120000000 \
+        -dtb sec-dtb.dtb -dtbaddr 0x110000000 \
         -key SM2PrivateKey.pem -out ccs-file
 ```
 
@@ -87,7 +87,7 @@ Method 1: 在生成签名文件的过程中，可使用`-dumpfile` 参数指定�
 ```
 ../penglai_sign sign \
         -image sec-image -imageaddr 0xc0000000 \
-        -dtb sec-dtb.dtb -dtbaddr 0x120000000 \
+        -dtb sec-dtb.dtb -dtbaddr 0x110000000 \
         -key SM2PrivateKey.pem -out ccs-file -dumpfile dump-file
 ```
 
@@ -122,7 +122,7 @@ Step 2: 需要得到待签名enclave 的签名材料，在受保护的环境中�
 # 使用签名工具得到待签名enclave 的签名材料
 ../penglai_sign gendata \
         -image sec-image -imageaddr 0xc0000000 \
-        -dtb sec-dtb.dtb -dtbaddr 0x120000000 \
+        -dtb sec-dtb.dtb -dtbaddr 0x110000000 \
         -out metadata-file
 
 # 通过openssl 3.0用私钥进行签名（验签），此处someid是SM2国标中规定的签名者id，可用邮箱
@@ -137,7 +137,7 @@ Step 3: 使用签名文件和公钥生成开发者数字签名证书`ccs-file` �
 ```
 ./penglai_sign catsig \
         -image sec-image -imageaddr 0xc0000000 \
-        -dtb sec-dtb.dtb -dtbaddr 0x120000000 \
+        -dtb sec-dtb.dtb -dtbaddr 0x110000000 \
         -key SM2PublicKey.pem -unsigned metadata-file -sig sig-file \
         -out ccs-file
 ```

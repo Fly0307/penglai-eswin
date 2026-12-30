@@ -63,6 +63,9 @@ for side in normal secure; do
     cmp "$tmp/$side.firstboot" ../source/mkimg-eswin/addons/opt/firstboot.sh
 done
 python3 -I - "$tmp" "$dtb" <<'PY'
+import hashlib
+import re
+import struct
 import sys
 from pathlib import Path
 from subprocess import check_output
@@ -86,7 +89,11 @@ for blob, expected in [(normal, {0, 1, 2}), (secure, {3})]:
     assert get(blob, '/soc/sata@0x50420000', 'status', 's') == ('okay' if blob == secure else 'disabled')
     assert get(blob, '/soc/mbox@50a00000', 'status', 's') == ('okay' if blob == normal else 'disabled')
     assert get(blob, '/soc/mmc@50450000', 'status', 's') == ('okay' if blob == normal else 'disabled')
-assert get(normal, '/reserved-memory/reservedtmemory@c0000000', 'reg') == '0 c0000000 0 80000000'
+normal_tee = '/reserved-memory/reservedtmemory@c0000000'
+assert get(normal, normal_tee, 'reg') == '0 c0000000 0 80000000'
+props = check_output(['fdtget', '-p', normal, normal_tee], text=True).split()
+assert 'no-map' not in props and 'reusable' not in props
+assert 'status' not in props or get(normal, normal_tee, 'status', 's') == 'okay'
 assert get(secure, '/memory@c0000000', 'reg') == '0 c0000000 0 80000000'
 assert get(secure, '/memory@80000000', 'status', 's') == 'disabled'
 domains = '/chosen/opensbi-domains/'
@@ -97,9 +104,62 @@ for domain, ids in [('untrusted-domain', [0, 1, 2]), ('trusted-domain', [3])]:
     assert get(uboot, domains+domain, 'boot-hart') == handles[0]
     for cpu in cpus:
         assert get(uboot, cpu, 'opensbi-domain') == get(uboot, domains+domain, 'phandle')
-assert get(uboot, domains+'trusted-domain', 'next-arg1') == '1 20000000'
+# Require the ordinary loader, firmware handoff and signed addresses to agree.
+def address(cells):
+    high, low = (int(cell, 16) for cell in cells.split())
+    return (high << 32) | low
+
+def reg(node):
+    hi, lo, size_hi, size_lo = get(secure, '/reserved-memory/'+node, 'reg').split()
+    return address(hi+' '+lo), address(size_hi+' '+size_lo)
+
+entry = address(get(uboot, domains+'trusted-domain', 'next-addr'))
+dtb_addr = address(get(uboot, domains+'trusted-domain', 'next-arg1'))
+assert (entry, dtb_addr) == (0xc0000000, 0x110000000), 'unexpected firmware PC/a1'
+run = (tmp/'run.sh').read_text()
+for flag, expected in [('-imageaddr', entry), ('-dtbaddr', dtb_addr)]:
+    args = re.findall(r'(?<!\S)' + flag + r'\s+(0x[0-9a-fA-F]+)(?!\S)', run)
+    assert len(args) == 1 and int(args[0], 16) == expected, (flag, args, hex(expected))
+
+report, report_size = reg('tee-report@100000000')
+window, capacity = reg('secure-dtb@110000000')
+assert (report, report_size) == (0x100000000, 4096), 'wrong report reservation'
+assert (window, capacity) == (dtb_addr, 0x200000), 'DTB reservation differs from a1'
+for node in ('tee-report@100000000', 'secure-dtb@110000000'):
+    path = '/reserved-memory/'+node
+    props = check_output(['fdtget', '-p', secure, path], text=True).split()
+    assert 'reusable' not in props and 'no-map' not in props, node
+    assert 'status' not in props or get(secure, path, 'status', 's') == 'okay', node
+
+image = (tmp/'secure_img.img').read_bytes()
+blob = secure.read_bytes()
+assert image[48:53] == b'RISCV', 'expected an uncompressed RISC-V Image'
+image_size = struct.unpack_from('<Q', image, 16)[0]  # _end - _start includes BSS
+assert 0 < image_size and entry + max(image_size, len(image)) <= report, 'Image overlaps report'
+assert report + report_size <= window, 'report overlaps DTB'
+assert 0 < len(blob) <= capacity, 'DTB exceeds reserved window'
+assert struct.unpack_from('>I', blob, 4)[0] == len(blob), 'unexpected FDT totalsize'
+
+# This profile uses dynamic top-down CMA. Check the expected span here and
+# confirm the actual allocator result from the kernel boot log separately.
+cma = '/reserved-memory/linux,cma'
+assert get(secure, cma, 'alloc-ranges') == get(secure, '/memory@c0000000', 'reg')
+cma_size = address(get(secure, cma, 'size'))
+assert cma_size == 0x20000000, 'unexpected CMA size'
+assert window + capacity <= entry + 0x80000000 - cma_size, 'DTB overlaps expected CMA'
+
+digest = hashlib.new('sm3')
+for addr, data in [(entry, image), (dtb_addr, blob)]:
+    digest.update(struct.pack('<Q', addr))
+    digest.update(data)
+assert digest.digest() == css[:32], 'ccs-file hash differs from the deployed bytes and addresses'
+print(f'Image {entry:#x}, report {report:#x}, DTB {dtb_addr:#x} ({len(blob)} bytes), SM3 matches')
+
 for region, base in [('tmem1', '0 c0000000'), ('tmem2', '1 0')]:
     assert get(uboot, domains+region, 'base') == base
     assert get(uboot, domains+region, 'order') == '1e'
+t1, t2, allmem = [get(uboot, domains+name, 'phandle') for name in ('tmem1', 'tmem2', 'allmem')]
+assert get(uboot, domains+'untrusted-domain', 'regions').split() == [t1, '0', t2, '0', allmem, '7']
+assert get(uboot, domains+'trusted-domain', 'regions').split() == [allmem, '7']
 print('HF106 image checks passed (offline)')
 PY

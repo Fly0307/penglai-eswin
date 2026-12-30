@@ -6,6 +6,7 @@
 
 CROSS_COMPILE ?= riscv64-linux-gnu-
 obj-m += penglai_linux.o
+CFLAGS_penglai-enclave-ioctl.o += -iquote $(WORK_DIR)/source/opensbi-eswin/include/sm
 penglai_linux-objs := penglai-enclave-driver.o \
 	penglai-enclave.o \
 	penglai-enclave-ioctl.o 

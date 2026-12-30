@@ -19,6 +19,8 @@
 | 控制台 | UART3，115200 8N1 | UART0，115200 8N1 |
 | 内核配置 | `eic7700_TUN_defconfig` | `eic7700_defconfig` |
 
+安全 DTB 在 `0x110000000`，安全 Linux 为它保留 2 MiB，另在 `0x100000000` 保留 4 KiB 证明页。更换布局或从旧版升级时，先看[安全内存划分、签名与排错](docs/HF106-secure-memory.md)。
+
 ## 运行测试
 介绍在HF106 p550开发板上的部署并测试的过程。
 ### 代码仓库初始化
@@ -121,7 +123,9 @@ secure-{build_date}-{build_time}.password
 
 ```bash
 cd "$WORK_DIR"
-bash scripts/check_hf106.sh 20261230-154306
+bash scripts/check_hf106.sh 20261230-163612
+# 可选，使用 qemu-system-riscv64 检查安全内核早期内存分配
+bash scripts/check_hf106_early.sh 20261230-163612
 ```
 
 ### 镜像烧录启动
