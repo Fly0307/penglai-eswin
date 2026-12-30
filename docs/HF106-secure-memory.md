@@ -1,6 +1,6 @@
 # HF106 安全内存划分与启动排错
 
-适用于 `p550/3plus1-2g`。普通 Linux 使用 hart 0、1、2，安全 Linux 使用 hart 3。本文中的区间均为物理地址，含起点、不含终点。烧录分区和串口接线见 [HF106 部署说明](HF106.md)。
+适用于 `p550/3plus1-2g-sata-root`。普通 Linux 使用 hart 0、1、2，安全 Linux 使用 hart 3。本文中的区间均为物理地址，含起点、不含终点。烧录分区和串口接线见 [HF106 部署说明](HF106.md)。
 
 ## 当前布局
 
@@ -38,21 +38,21 @@
    | DTB | `-dtbaddr 0x110000000` | `next-arg1 = <0x1 0x10000000>` | a1 |
 
    OpenSBI 启动域时将参数写入目标 hart 的 scratch。[sm_run_sec_linux](../source/opensbi-eswin/lib/sbi/sm/sm.c) 在回收普通侧临时访问权限后、发送 IPI 前检查装载范围和目标参数。[hart 3 验签通过后](../source/opensbi-eswin/lib/sbi/sbi_init.c) 将 a1 传给安全内核。普通 U-Boot 的 fdtfile、fdt_addr_r 和普通域的 next-arg1 控制另一条启动路径。[旧的 case 89](../source/opensbi-eswin/lib/sbi/sbi_ecall_penglai.c) 也使用 TEE_DTB_ADDR，但仍传 a0=0，本次未验证该路径。
-6. **重新签名并成套更新。** 摘要输入依次是 64 位小端 Image 地址、原始 Image 字节、64 位小端 DTB 地址、原始 DTB 字节。只改地址也要重新签名。按 [README](../README.md) 重新执行 make_bootchain、两套内核构建和 make_minimal_images。修改持久源码应在 source 下进行，避免直接改 HF106 构建副本。同步修改下面两份检查脚本里的目标范围、节点名和预期日志。保留一套可回退的固件和分区备份，避免旧固件、已加载的旧模块和新载荷混用。安全 Image、DTB 与 ccs-file 位于普通 root 的 `/home/eswin/penglai/`，单独更新 SATA 根分区不会替换它们。
+6. **重新签名并成套更新。** 摘要输入依次是 64 位小端 Image 地址、原始 Image 字节、64 位小端 DTB 地址、原始 DTB 字节。只改地址也要重新签名。按 [README](../README.md) 重新执行 make_bootchain、两套内核构建和 make_minimal_images。修改持久源码应在 source 下进行，避免直接改 HF106 构建副本。同步修改下面两份检查脚本里的目标范围、节点名和预期日志。保留一套可回退的固件和分区备份，避免旧固件、已加载的旧模块和新载荷混用。安全 Image、DTB 与 ccs-file 位于普通 root 的 `/home/eswin/penglai/`，单独更新 eMMC 安全根分区不会替换它们。
 
 ## 验证和排错
 
 在新构建的仓库根目录运行，参数取自同批输出文件名。第一个脚本需要 debugfs、fdtget、lsinitramfs 和支持 SM3 的 Python hashlib，第二个还需 RISC-V 交叉工具链和 qemu-system-riscv64。
 
 ```bash
-T=20261230-211317  # 自行构建时换成实际输出文件的时间戳
+T=20261230-213317  # 自行构建时换成实际输出文件的时间戳
 bash scripts/check_hf106.sh "$T"
 bash scripts/check_hf106_early.sh "$T"
 ```
 
-[离线检查](../scripts/check_hf106.sh) 比较固件内嵌 DTB、分区内容和启动参数，并复算 ccs-file 前 32 字节的 SM3 摘要。[早期启动检查](../scripts/check_hf106_early.sh) 使用 QEMU virt 默认固件和跳转程序模拟 a0、a1 与 PC，核对 Linux 打印的内存区间。它只采样早期日志，随后终止虚拟机。虚拟硬件无法覆盖板上 Penglai 验签、PMP、外设或 SATA 根挂载。
+[离线检查](../scripts/check_hf106.sh) 比较固件内嵌 DTB、分区内容和启动参数，并复算 ccs-file 前 32 字节的 SM3 摘要。[早期启动检查](../scripts/check_hf106_early.sh) 使用 QEMU virt 默认固件和跳转程序模拟 a0、a1 与 PC，核对 Linux 打印的内存区间。它只采样早期日志，随后终止虚拟机。虚拟硬件无法覆盖板上 Penglai 验签、PMP、外设或两侧根挂载。
 
-本次 `20261230-211317` 的安全 Image 头声明的有效占用结束于 `0xc1a6d000`。QEMU 显示两段固定预留均为 non-reusable，512 MiB CMA 从 `0x120000000` 开始。早期批次另用 QEMU 监视器在内存初始化后从 `0x110000000` 回读了 146005 字节，与镜像内 DTB 完全一致。这是一次早期采样，后续仍需做负载测试。
+本次 `20261230-213317` 的安全 Image 头声明的有效占用结束于 `0xc1a6d000`。QEMU 显示两段固定预留均为 non-reusable，512 MiB CMA 从 `0x120000000` 开始。早期批次另用 QEMU 监视器在内存初始化后从 `0x110000000` 回读了 146005 字节，与镜像内 DTB 完全一致。这是一次早期采样，后续仍需做负载测试。
 
 上板冷启动后，先在普通侧用 `sudo cat /proc/iomem` 核对安全区已保留，再执行 `./run.sh`，同时查看两路串口。
 
@@ -62,6 +62,6 @@ bash scripts/check_hf106_early.sh "$T"
 | 度量失败或通过后无内核输出 | 核对签名公钥和文件原始字节，检查 `hart3 args` 的前两个值为 `110000000, c0000000`，再检查 UART0 和 earlycon |
 | 可用内存起点偏低或容量不符 | 查 `Early memory node ranges`，预期含首尾地址 `0xc0000000–0x13fffffff`。核对继承的内存节点、强制命令行和高低 32 位，不能只看 MemTotal |
 | CMA 分配失败或负载下出现异常 | 查 `tee-report@100000000`、`secure-dtb@110000000` 的 non-reusable 日志和 `created CMA memory pool` 的实际起点、大小，核对各段不重叠。检查 /proc/meminfo 的 CmaTotal、CmaFree，并测试实际 DMA 负载 |
-| 已挂载 SATA，但证明失败 | 检查证明页写入端、启动标记和证明服务，分别验收启动与证明功能 |
+| 已挂载 eMMC 安全根，但证明失败 | 检查证明页写入端、启动标记和证明服务，分别验收启动与证明功能 |
 
-若物理范围、预留或跳转参数不符，先停止部署并恢复匹配的整套版本。上板还需验证冷启动、重启、SATA 读写和证明流程。
+若物理范围、预留或跳转参数不符，先停止部署并恢复匹配的整套版本。上板还需验证冷启动、重启、SATA 和 eMMC 并发读写和证明流程。

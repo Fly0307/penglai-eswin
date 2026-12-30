@@ -1,44 +1,14 @@
 # HF106 P550 双 Linux 复现指南
 
-适用 [Fly0307/penglai-eswin 的 p550/3plus1-2g 分支](https://github.com/Fly0307/penglai-eswin/tree/p550/3plus1-2g)，核对基线为 [ec39bce](https://github.com/Fly0307/penglai-eswin/tree/ec39bce2be17fb92ddfd25b17e698cb7923cad43)。硬件为 16 GiB HF106，普通系统用 hart 0–2 和 eMMC，安全系统用 hart 3、2 GiB RAM 和独立 SATA 硬盘。本文从源码或成品出发，验收终点是两个串口都能登录，安全系统已从 SATA 挂载根分区。
+适用 `p550/3plus1-2g-sata-root`（从 `p550/3plus1-2g` 的 `7df6a19` 分出），硬件为 16 GiB HF106。普通系统使用 hart 0–2 和 SATA，安全系统使用 hart 3、2 GiB RAM 和 eMMC。验收时应在两个串口分别登录并核实实际根设备。
 
 ## 1. 先决定要不要制作 rootfs
 
-**直接部署请下载成品，已包含安全 rootfs。** 自行构建时，`make_all` 中的 `make_minimal_images` 会同时生成普通 boot、普通 root 和安全 root。两种方式都无需另找旧版 `rootfs.cpio.gz` 或恢复历史硬盘。
+自行构建时，`make_all` 中的 `make_minimal_images` 会同时生成普通 boot、普通 root 和安全 root。已拿到本分支成套镜像时直接从第 4 节开始。无需另找旧版 `rootfs.cpio.gz`。
 
-### 下载并校验预编译镜像
+**原分支 Seafile 发布包（包括 `20261230-211317`）使用 eMMC 普通根、SATA 安全根，切勿按本文刷入。** 新布局需要新的两套 DTB、内核、签名和挂载表。默认两侧使用 `eswin` 用户，密码分别在同批次的 `normal-T.password`、`secure-T.password` 中。请单独安全交付，断网首次登录后分别执行 `passwd`。旧发布包的固定口令与测试公钥授权不适用。
 
-[打开 Seafile 的 HF106 双系统镜像目录](https://ipads.sjtu.edu.cn:1313/d/0469a42d0ab14da7a636/)（无需登录 Seafile）。本批次 `20261230-211317` 对应提交 `ec39bce`，仅供开发板测试。
-
-**批次 `20261230-211317` 的串口登录和 sudo**
-
-| 系统 | 串口 | 用户名 | 初始登录密码 | 初始 sudo 密码 |
-|---|---|---|---|---|
-| 普通系统 `hf106-normal` | UART3 | `eswin` | `eswin` | `eswin` |
-| 安全系统 `hf106-secure` | UART0 | `eswin` | `eswin` | `eswin` |
-
-首次启动先断网。分别在两个串口执行 `passwd`，设置不同的新密码。sudo 随后使用本侧的新密码。root 密码锁定。两侧只允许 SSH 公钥认证，均已授权仓库的 `secure_rsa.pub` 测试公钥。**改密不会撤销测试公钥。接入业务网络前，务必在两侧分别换成个人公钥或移除测试授权。**
-
-[第 7 节](#ssh-连接与换钥)提供换钥和验证步骤。请按文件名和校验清单确认批次。分享目录沿用旧名称，旧批次 `20261230-202939` 的随机密码没有改变。自行构建的默认密码见 `HF106/output/` 中的两份 `*.password` 文件。
-
-**SATA 安全根文件系统已包含在内。** `secure-root-HF106-20261230-211317.ext4.zst` 下载约 120 MiB，解压后为 4000 MiB。它包含最小 RockOS、systemd 和安全侧模块，`/etc/fstab` 指定 `/dev/sda1`。空盘先按第 5 节建立第一分区。普通 root 内的 `secure_img.img` 是安全内核，不能代替 SATA 根文件系统。
-
-在 Linux 主机准备一个空目录和至少 11 GiB 可用空间。下载 Seafile 目录内全部 8 个文件（约 272 MiB），包括固件、三个压缩分区镜像、两份校验清单、`README.md` 和 `HF106-flash.md`。保留文件名。安装 `zstd`、`e2fsprogs`，按需准备 `parted` 和 `fastboot`。在下载目录用 Bash 执行以下命令。
-
-```bash
-(
-  set -euo pipefail
-  T=20261230-211317
-  echo 'd619380ae3a68796283d251caff889c2a4c66f9c51f3a510b20ed3e7904245eb  SHA256SUMS' | sha256sum -c -
-  sha256sum -c SHA256SUMS
-  for part in boot root secure-root; do
-    zstd -d --sparse "$part-HF106-$T.ext4.zst"
-  done
-  sha256sum -c "SHA256SUMS-$T"
-)
-```
-
-全部通过后，跳到[第 4 节](#4-写盘前逐项对照)，按第 5–7 节写入 SATA、SPI 和 eMMC，再验收双串口。**只烧录原始 bin 和解压后的三个 ext4。** 任一步失败都先停止，不要混用其他批次的文件。预编译包无需执行第 2、3 节的源码构建和检查脚本。
+**先做回退准备。** 记录原 SPI、U-Boot 环境和启动顺序，备份 eMMC GPT、boot、普通根及业务数据并核验恢复方法。关机断电拆下原安全 SATA 盘，后续用另一块盘。新版普通侧可访问整块 SATA。不要把旧安全盘接入新版普通系统，也不要让两侧同时驱动同一个控制器。
 
 ### 其他部署场景
 
@@ -47,7 +17,7 @@
 | 只有源码和一块空 SATA 盘                          | 从第 2 节开始，准备 RockOS 基础包，构建后分别写入 SPI、eMMC 和 SATA                               |
 | 有同一批固件、三个 ext4、校验清单及本批次登录说明 | 跳到第 4 节校验与烧录，不需要源码和 base.tar                                                      |
 | 固件、两套内核及打包目录完整，只有安全根镜像缺失  | 指定基础包后执行 `make_minimal_images`。它会重做三个镜像，默认重新生成口令，保留旧批次。详见第 3 节 |
-| 已有可启动、需保留数据的安全盘                    | 不要覆盖。核对分区、fstab、init、模块和服务。若只替换内核，按第 8 节判断是否需要更新用户空间      |
+| 已有需保留数据的安全盘                    | 不要覆盖。先分离原盘，按第 9 节迁移业务。更换内核参照第 8 节      |
 | 目标是恢复原来服务器、隔离目录和用户数据          | 看第 9 节。旧业务环境还依赖第二分区、交换区和专用服务，不能由最小镜像自动恢复                     |
 
 ### 启动时各文件在哪里
@@ -56,13 +26,15 @@
 SPI NOR   bootloader_HF106.bin
           └─ OpenSBI + U-Boot，普通 hart 0 冷启动，安全 hart 3 等待
 eMMC      boot → extlinux、普通内核、普通 initramfs、普通 DTB
-          root → 普通系统 /home/eswin/penglai/run.sh
+SATA      root → 普通系统 /home/eswin/penglai/run.sh
                  └─ host + 驱动加载 secure_img.img、DTB 和 ccs-file
                     └─ hart 3 度量并验签，通过后进入安全内核
-SATA      第一分区 /dev/sda1 → ext4 → /sbin/init → 安全系统登录
+eMMC      GPT 分区 secure-root → ext4 → /sbin/init → 安全系统登录
 ```
 
-`secure_img.img` 是解压后的安全内核 Image。安全 DTB 在 `0x110000000`，内核在 `0xc0000000`。实际安全内核配置为 `CONFIG_INITRAMFS_SOURCE=""`、`CONFIG_CMDLINE_FORCE=y` 和 `root=/dev/sda1 rootfstype=ext4 rootwait rw … mem=2G`。安全侧的 AHCI、ESWIN AHCI、SCSI 磁盘、GPT 与 ext4 支持内建。即使签名通过，没接 SATA 盘也可能一直等根设备。当前度量覆盖安全内核、DTB 和相应地址，**不覆盖 SATA 文件系统内容**。
+U-Boot 从 eMMC 的 `boot` 读取普通内核、initramfs 和 DTB。普通内核启用 ESWIN AHCI、SCSI 磁盘和 ext4，禁用板载 eMMC 节点。initramfs 按文件系统 UUID 找到 SATA 普通根。普通 `/etc/fstab` 仅挂载根。普通侧运行中的 `/boot` 位于 SATA，更新它不会改变 eMMC 引导分区。不要在普通侧启用 eMMC swap 或数据分区。
+
+`secure_img.img` 是解压后的安全内核 Image。安全 DTB 在 `0x110000000`，内核在 `0xc0000000`。安全内核使用 `CONFIG_INITRAMFS_SOURCE=""`、`CONFIG_CMDLINE_FORCE=y` 和 `root=PARTLABEL=secure-root rootfstype=ext4 rootwait rw … mem=2G`。ESWIN SDHCI、MMC 块设备、GPT 与 ext4 均内建。内核按 [GPT 分区名](../source/secure-linux-eswin/block/early-lookup.c) 找根，无需预判 mmcblk 编号。安全系统可以看到 eMMC 上的其他分区，包括普通引导文件，默认挂载表只挂载安全根。当前度量覆盖安全内核、DTB 和相应地址，**不覆盖根文件系统内容**。
 
 ## 2. 从零准备构建机
 
@@ -80,18 +52,17 @@ sudo apt install git bash rsync build-essential gcc-riscv64-linux-gnu \
   binfmt-support util-linux e2fsprogs tar initramfs-tools-core file xz-utils \
   zstd fastboot parted
 # 可选，用于早期启动测试
-sudo apt install qemu-system-misc
+sudo apt install qemu-system-misc fdisk
 
-git clone --branch p550/3plus1-2g https://github.com/Fly0307/penglai-eswin.git hf106-lab
+# 远端发布主仓库及两个内核分支后使用。已有配套检出时从子模块检查开始。
+git clone --branch p550/3plus1-2g-sata-root https://github.com/Fly0307/penglai-eswin.git hf106-lab
 cd hf106-lab
-# 复现本批制镜脚本时可取消下一行的注释。
-# git switch --detach ec39bce2be17fb92ddfd25b17e698cb7923cad43
 git submodule update --init --recursive --jobs 4
 git rev-parse HEAD
 git submodule status --recursive
 ```
 
-四行子模块状态应以空格开头。核对普通内核 `42d8f3d5a9f1`、安全内核 `65b63aea9369`、OpenSBI `46fee46`、U-Boot `1029fc7954`。跟随分支时请重新核对地址和介质。禁止混用 main 旧配置或叠加早期 3+1 补丁。
+四行子模块状态应以空格开头。核对普通内核 `a6973674b7c6`、安全内核 `bbd0dd5e6fa1`、OpenSBI `46fee46`、U-Boot `1029fc7954`。跟随分支时请重新核对地址和介质。禁止混用 main 旧配置或叠加早期 3+1 补丁。
 
 ```bash
 export CROSS_COMPILE=riscv64-linux-gnu-
@@ -125,11 +96,9 @@ unset ROCKOS_TAR
 export ALLOW_LEGACY_ROCKOS=1
 ```
 
-如需自定义账号请先完成下节，否则直接执行第 3 节。仓库的 `hf106-images.sh` 会调用 [mmdebstrap](https://manpages.debian.org/unstable/mmdebstrap/mmdebstrap.1.en.html)，使用 riscv64、sid 和 RockOS 20240830 的 base、gles、media-new、kernels、addons 五个仓库，退出时清理临时 tar。想留存 tar 供下一次离线制镜，改用 [readme.txt 末尾的缓存命令](https://github.com/Fly0307/penglai-eswin/blob/ec39bce2be17fb92ddfd25b17e698cb7923cad43/source/mkimg-eswin/readme.txt)，确认完成后按 A 使用。记录 tar 的 SHA256、提交与工具链版本。索引或软件包失效时请向团队取已核验的缓存，不要混用其他版本的包。
+如需自定义账号请先完成下节，否则直接执行第 3 节。仓库的 `hf106-images.sh` 会调用 [mmdebstrap](https://manpages.debian.org/unstable/mmdebstrap/mmdebstrap.1.en.html)，使用 riscv64、sid 和 RockOS 20240830 的 base、gles、media-new、kernels、addons 五个仓库，退出时清理临时 tar。想留存 tar 供下一次离线制镜，改用 [readme.txt 末尾的缓存命令](../source/mkimg-eswin/readme.txt)，确认完成后按 A 使用。记录 tar 的 SHA256、提交与工具链版本。索引或软件包失效时请向团队取已核验的缓存，不要混用其他版本的包。
 
 ### 自定义登录和 SSH
-
-本批次在默认配置上额外设置了两侧的 `eswin` 密码和测试公钥。若要复现同样的登录配置，在下方两次密码提示时均输入 `eswin`，并保留两份测试公钥。仅用于隔离实验。
 
 **两侧都用 `eswin` 登录，sudo 提示时输入该侧 `eswin` 的当前密码。** 默认各生成一份随机密码，锁定 root 密码登录，不安装 SSH 用户公钥。需要预设时，在 `make_all` 或 `make_minimal_images` 前将 `HF106_LOGIN_DIR` 指向仓库外的专用绝对路径。按需创建下表中的文件。
 
@@ -171,7 +140,7 @@ ssh-keygen -y -f "$client_dir/test-key" | ssh-keygen -lf -
 ssh-keygen -lf "$HF106_LOGIN_DIR/secure.pub"
 ```
 
-若要预装个人公钥，在客户端生成个人密钥对，把公钥分别复制到配置目录覆盖 `normal.pub` 和 `secure.pub`。按[第 7 节](#ssh-连接与换钥)核对指纹。需要复现本批登录配置时跳过替换。构建完成后执行 `unset HF106_LOGIN_DIR`，防止下次沿用测试配置。
+若要预装个人公钥，在客户端生成个人密钥对，把公钥分别复制到配置目录覆盖 `normal.pub` 和 `secure.pub`。按[第 7 节](#ssh-连接与换钥)核对指纹。构建完成后执行 `unset HF106_LOGIN_DIR`，防止下次沿用测试配置。
 
 ## 3. 制作并检查镜像
 
@@ -198,18 +167,22 @@ make_bootchain && make_kernel && make_secure_kernel && make_minimal_images
 
 仅重做文件系统时，保留两套内核的构建树（含 debian 打包目录）、对应 deb、固件及签名环境，再执行 `cd "$WORK_DIR" && make_minimal_images`。**只拿到两个 deb 不足以运行该入口。** 它还会重新生成签名和普通侧文件。切换源码或内核配置请使用新检出。不要运行旧入口 `make_secure_boot`、`mkrootfs_minimal.sh` 或 `update_dtb.sh`。
 
-构建成功后，从三个文件名选择相同时间戳 T。下例 T 为预编译批次，自行构建时请替换。不要把 `*.password` 的内容粘贴进工单或日志。
+构建成功后，从三个文件名选择相同时间戳 T。在提示处输入实际时间戳。不要把 `*.password` 的内容粘贴进工单或日志。
 
 ```bash
 cd "$WORK_DIR"
 ls -lh HF106/output/*.ext4
-T=20261230-211317       # 换成自己的时间戳
+read -r -p "镜像时间戳 YYYYMMDD-HHMMSS " T
 bash scripts/check_hf106.sh "$T"
 # 可选，仅验证早期 RAM、DTB、证明页和 CMA
 bash scripts/check_hf106_early.sh "$T"
+# 可选，分别用制成的两个根镜像启动到登录提示
+bash scripts/check_hf106_roots.sh "$T"
 ```
 
-前者应输出 `HF106 image checks passed (offline)`。它需要完整构建目录。后者用 QEMU virt，不能验证真实 SATA 和板端验签。建议构建人员另存四个文件的校验清单，随文件交付，并独立传递可信摘要和两份口令。以下步骤不会自动收集私钥或口令。
+第一项应输出 `HF106 image checks passed (offline)`，需完整构建目录。第二项用板级安全 DTB 检查早期内存。第三项需 `sfdisk`、QEMU 和支持稀疏文件的临时目录。脚本从成品提取内核和普通 initramfs，创建临时 GPT 磁盘，把普通根副本扩至 8 GiB，分别以 UUID 和 PARTLABEL 启动。观察 `hf106-normal login:` 和 `hf106-secure login:`。两个测试使用 QEMU virt，第三项使用虚拟机设备树和 virtio 磁盘。均无法验证实板的 U-Boot 引导、SATA、eMMC 和验签。
+
+建议构建人员另存四个文件的校验清单，随文件交付，并独立传递可信摘要和两份口令。以下步骤不会自动收集私钥或口令。
 
 ```bash
 cd "$WORK_DIR/HF106/output"
@@ -224,16 +197,16 @@ sha256sum bootloader_HF106.bin "boot-HF106-$T.ext4" \
 | 文件                         | 写入目标                          |   最小容量 | 启动后用途                       |
 | ---------------------------- | --------------------------------- | ---------: | -------------------------------- |
 | `bootloader_HF106.bin`     | Boot SPI NOR，由厂商 es_burn 写入 | 按板级布局 | 固件与域配置                     |
-| `boot-HF106-T.ext4`        | eMMC 的 `boot` 分区             |    100 MiB | 普通侧 `/boot`                 |
-| `root-HF106-T.ext4`        | eMMC 的 `root` 分区             |      5 GiB | 普通侧 `/`，含签名后的安全载荷 |
-| `secure-root-HF106-T.ext4` | 独立 SATA 盘的第 1 分区           |   4000 MiB | 安全侧 `/`                     |
+| `boot-HF106-T.ext4`        | eMMC 的 `boot` 分区             |    100 MiB | U-Boot 读取普通启动文件                 |
+| `root-HF106-T.ext4`        | SATA 盘的第 1 分区             |      5 GiB | 普通侧 `/`，含签名后的安全载荷 |
+| `secure-root-HF106-T.ext4` | eMMC 的 `secure-root` 分区           |   4000 MiB | 安全侧 `/`                     |
 
-**三个 ext4 都是分区镜像，没有整盘分区表。** 禁止将 ext4 直接写入整盘。`fastboot flash root` 指向普通侧 eMMC，绝不能向它发送 secure-root。安全侧 2 GiB 是 RAM 容量，4000 MiB 是文件系统大小。
+**三个 ext4 都是分区镜像，没有整盘分区表。** 禁止将 ext4 直接写入整盘。旧命令 `fastboot flash root` 目标为 eMMC，不能用来写 SATA。仅在已确认 GPT 分区名和容量后按 6.4 操作。安全侧 2 GiB 是 RAM 容量，4000 MiB 是文件系统大小。
 
 在 Linux 烧录主机进入本批次文件所在目录。后续步骤使用同一个 Bash 会话。重新打开终端时，先恢复本节的批次和路径变量。使用预编译文件时请先核对来源及摘要。任何检查失败都先停止。
 
 ```bash
-T=20261230-211317                 # 换成实际批次
+read -r -p "镜像时间戳 YYYYMMDD-HHMMSS " T
 OUT=$PWD
 BOOT="$OUT/boot-HF106-$T.ext4"
 ROOT="$OUT/root-HF106-$T.ext4"
@@ -255,11 +228,11 @@ SEC="$OUT/secure-root-HF106-$T.ext4"
 )
 ```
 
-普通 boot 文件系统 UUID 为 `44b7cb94-f58c-4ba6-bfa4-7d2dce09a3a5`，root 为 `80a5a8e9-c744-491a-93c1-4f4194fd690a`。安全根 UUID 随机制成，fstab 使用 `/dev/sda1`。文件系统 UUID 和 GPT 的 PARTUUID 是两个字段。普通根的 extlinux 与内核强制参数必须一致。先保存原固件、U-Boot 环境、原分区表和各分区数据，并确认有可用恢复介质。已有系统的板子先分别记录 `lsblk -f`、`findmnt /`、`findmnt /boot` 和 `cat /proc/cmdline`。
+普通 boot 文件系统 UUID 为 `44b7cb94-f58c-4ba6-bfa4-7d2dce09a3a5`，root 为 `a4c95b9e-4ad6-4fcb-bce6-ae29f8281220`。安全根 UUID 随机制成，fstab 使用 `PARTLABEL=secure-root`。GPT 的 PARTLABEL、PARTUUID 和 ext4 的 LABEL、UUID 分别独立。写入分区镜像不会改变 GPT 名称。普通根的 extlinux 与内核强制参数必须一致。先保存原固件、U-Boot 环境、原分区表和各分区数据，并确认有可用恢复介质。已有系统的板子先分别记录 `lsblk -f`、`findmnt /`、`findmnt /boot` 和 `cat /proc/cmdline`。
 
-## 5. 给安全系统准备 SATA
+## 5. 给普通系统准备 SATA
 
-在 **Linux 烧录主机** 上操作。建议只接一块空白备用 SATA 盘。主机看到的设备名取决于转接器，不能把板上的 `/dev/sda1` 直接代入主机写盘命令。硬盘拔插前先正常卸载并断电。
+在 **Linux 烧录主机** 上操作。建议只接一块空白备用 SATA 盘。主机看到的设备名取决于转接器，请按磁盘序列号确认目标。硬盘拔插前先正常卸载并断电。
 
 ### 5.1 识别盘，准备第一分区
 
@@ -277,7 +250,7 @@ swapon --show
 ```text
 print
 mklabel gpt
-mkpart secure-root ext4 1MiB 8193MiB
+mkpart normal-root ext4 1MiB 8193MiB
 print
 quit
 ```
@@ -286,7 +259,7 @@ quit
 
 ### 5.2 写第一分区并回读
 
-以下命令沿用第 4 节 `SEC`。把两个目标改为 `/dev/disk/by-id/` 下同一设备的整盘和 `-part1` 链接。核实设备名、容量、父盘、分区号、挂载状态和备份。写入会覆盖该分区原文件系统。先执行只读检查。
+以下命令沿用第 4 节 `ROOT`。把两个目标改为 `/dev/disk/by-id/` 下同一设备的整盘和 `-part1` 链接。核实设备名、容量、父盘、分区号、挂载状态和备份。写入会覆盖该分区原文件系统。先执行只读检查。
 
 ```bash
 DISK=/dev/disk/by-id/替换为备用整盘ID
@@ -294,44 +267,45 @@ PART=/dev/disk/by-id/替换为备用整盘ID-part1
 lsblk -o NAME,PATH,MODEL,SERIAL,SIZE,TYPE,FSTYPE,MOUNTPOINTS "$DISK"
 sudo parted "$DISK" unit MiB print
 sudo blockdev --getsize64 "$PART"
-stat -c %s "$SEC"
+stat -c %s "$ROOT"
 ```
 
-在主机上核对镜像名称以 secure-root-HF106 开头，确认没有挂载该盘的任何分区，且 `PART` 至少 4194304000 字节。下列保护检查不能判断盘中数据是否有价值。只有确认目标可覆盖，才执行整个子 shell。
+在主机上核对镜像名称以 root-HF106 开头，确认没有挂载该盘的任何分区，且 `PART` 至少 5368709120 字节。下列保护检查不能判断盘中数据是否有价值。只有确认目标可覆盖，才执行整个子 shell。
 
 ```bash
 (
   set -euo pipefail
-  test -b "$DISK" && test -b "$PART" && test -f "$SEC" || exit 1
+  test -b "$DISK" && test -b "$PART" && test -f "$ROOT" || exit 1
   test "$(lsblk -dnro TYPE "$DISK")" = disk
   test "$(lsblk -dnro TYPE "$PART")" = part
   test "$(lsblk -dnro PKNAME "$PART")" = "$(basename "$(readlink -f "$DISK")")"
   test "$(cat "/sys/class/block/$(basename "$(readlink -f "$PART")")/partition")" = 1
   mounted=$(lsblk -nr -o MOUNTPOINTS "$DISK" | tr -d '[:space:]')
   test -z "$mounted"
-  bytes=$(stat -c %s "$SEC")
-  test "$bytes" = 4194304000
+  bytes=$(stat -c %s "$ROOT")
+  test "$bytes" = 5368709120
+  test "$(blkid -p -s UUID -o value "$ROOT")" = a4c95b9e-4ad6-4fcb-bce6-ae29f8281220
   test "$(sudo blockdev --getsize64 "$PART")" -ge "$bytes"
-  sudo dd if="$SEC" of="$PART" bs=4M conv=fsync status=progress
-  sudo cmp -n "$bytes" "$SEC" "$PART"
+  sudo dd if="$ROOT" of="$PART" bs=4M conv=fsync status=progress
+  sudo cmp -n "$bytes" "$ROOT" "$PART"
   sudo e2fsck -fn "$PART"
 )
 ```
 
-`cmp` 成功时无输出。确认整个命令块退出状态为 0，才能继续。需要使用第一分区的全部容量时，先做 5.3，再按 5.4 接回开发板。保留 4000 MiB 文件系统可直接跳到 5.4。
+`cmp` 成功时无输出。确认整个命令块退出状态为 0，才能继续。需要使用第一分区的全部容量时，先做 5.3，再按 5.4 接回开发板。保留 5 GiB 文件系统可直接跳到 5.4。
 
 ### 5.3 烧录后离线扩容
 
-**本分支首次启动不会自动扩容。** 写入后 ext4 仍为 4000 MiB。若按 5.1 建了 8 GiB 的第一分区，可以将 ext4 扩到约 8 GiB。如需更大容量，在 5.1 创建空盘分区时就要留足空间。[resize2fs](https://man7.org/linux/man-pages/man8/resize2fs.8.html) 省略大小时会使用当前分区的全部容量，不会修改分区表、占用分区外的空间或合并第二分区。
+**本分支首次启动不会自动扩容。** 写入后 ext4 仍为 5 GiB。若按 5.1 建了 8 GiB 的第一分区，可以将 ext4 扩到约 8 GiB。如需更大容量，在 5.1 创建空盘分区时就要留足空间。[resize2fs](https://man7.org/linux/man-pages/man8/resize2fs.8.html) 省略大小时会使用当前分区的全部容量，不会修改分区表、占用分区外的空间或合并第二分区。
 
-只在 **Linux 烧录主机** 上对刚写入并通过 5.2 回读的 SATA 第一分区操作。在交互式 Bash 终端中沿用 5.2 的 `DISK`、`PART`、`SEC`，再次核对磁盘序列号和分区编号。确保已有备份、供电稳定、目标盘未被使用。如果桌面自动挂载了目标分区，先安全卸载并重新检查。**不要在运行中的安全系统上对已挂载的根分区执行 [e2fsck](https://man7.org/linux/man-pages/man8/e2fsck.8.html)。**
+只在 **Linux 烧录主机** 上对刚写入并通过 5.2 回读的 SATA 第一分区操作。在交互式 Bash 终端中沿用 5.2 的 `DISK`、`PART`、`ROOT`，再次核对磁盘序列号和分区编号。确保已有备份、供电稳定、目标盘未被使用。如果桌面自动挂载了目标分区，先安全卸载并重新检查。**不要在运行中的普通系统上对已挂载的根分区执行 [e2fsck](https://man7.org/linux/man-pages/man8/e2fsck.8.html)。**
 
 ```bash
 lsblk -o NAME,PATH,MODEL,SERIAL,SIZE,TYPE,FSTYPE,MOUNTPOINTS "$DISK"
 sudo blockdev --getsize64 "$PART"
 ```
 
-确认 `PART` 指向该盘的 `-part1`，且容量大于 4194304000 字节，再执行整个命令块。若检查失败或提示需要修复，停止操作，核实目标及镜像，不要强制扩容。
+确认 `PART` 指向该盘的 `-part1`，且容量大于 5368709120 字节，再执行整个命令块。若检查失败或提示需要修复，停止操作，核实目标及镜像，不要强制扩容。
 
 ```bash
 (
@@ -344,9 +318,9 @@ sudo blockdev --getsize64 "$PART"
   test "$(cat "/sys/class/block/$(basename "$(readlink -f "$PART")")/partition")" = 1
   mounted=$(lsblk -nr -o MOUNTPOINTS "$DISK" | tr -d '[:space:]')
   test -z "$mounted"
-  test "$(sudo blockdev --getsize64 "$PART")" -gt 4194304000
+  test "$(sudo blockdev --getsize64 "$PART")" -gt 5368709120
   test "$(sudo blkid -p -s TYPE -o value "$PART")" = ext4
-  uuid=$(blkid -p -s UUID -o value "$SEC")
+  uuid=$(blkid -p -s UUID -o value "$ROOT")
   test -n "$uuid"
   test "$(sudo blkid -p -s UUID -o value "$PART")" = "$uuid"
 
@@ -361,9 +335,9 @@ sudo blockdev --getsize64 "$PART"
 
 ### 5.4 接回开发板
 
-完成检查后，安全弹出硬盘，断电接到板载 SATA。第一次启动只接这块 SATA 盘，拔下不需要的 USB 存储，避免磁盘枚举改变。进入安全系统后按第 7 节确认根挂载和实际容量。
+完成检查后，安全弹出硬盘，断电接到板载 SATA。第一次启动只接这块 SATA 盘，拔下不需要的 USB 存储，避免磁盘枚举改变。进入普通系统后按第 7 节确认根挂载和实际容量。
 
-## 6. 固件与普通侧 eMMC
+## 6. 固件与 eMMC 引导及安全根
 
 以下命令按 ESWIN《开发板入门指南 HF106》正文 6.2、图 6-7、6-13 至 6-23，以及《开发板镜像安装与升级手册》v1.2 第 2–4 章整理。请先核对实际板卡版本、接线和拨码方向。厂商手册的地址和分区示例可能来自其他固件。**本分支普通域不能使用 `0x100000000` 作为下载缓冲区，该地址在安全预留内。**
 
@@ -407,9 +381,28 @@ mmc part
 env print emmc_dev partitions gpt_partition
 ```
 
-已有足够大的 `boot` 和 `root` 分区则保留 GPT。仅对已备份、允许整盘重建的空白测试 eMMC，核对 `emmc_dev=0`、`gpt_partition` 实际写 MMC 0、`partitions` 容量适合板卡后，才逐行执行 `run gpt_partition`、`mmc part`。**此操作会替换整张分区表。** 本分支 [板级默认环境](https://github.com/Fly0307/u-boot-eswin/blob/1029fc79544098db1f731bec07c93fe9e77395bf/include/configs/hifive_premier_p550.h) 规划 boot 1 GiB、swap 4 GiB、root 30 GiB、userdata 使用余量，小容量 eMMC 不可照用。不要套用旧脚本的 p4、p6 分区号。新 firstboot 只生成 SSH 主机密钥，不会自动重分区或扩容。
+目标为 eMMC 用户区中的 GPT 分区 `boot`（至少 100 MiB）与 `secure-root`（至少 4000 MiB）。名称区分大小写，每个名称只能出现一次。`boot` 与硬件 boot0/boot1 区域无关。先核实备份与恢复介质。
 
-### 6.4 用 USB Fastboot 写普通系统
+**已有分区表时优先保留。** 两个分区已有且允许覆盖，可跳到 6.4。如需保留原普通根，优先选择独立的空闲分区。也可在备份后有意复用旧普通根，但之后写入会覆盖旧系统。本版 U-Boot 没有启用 `gpt rename`。在可访问 eMMC 的独立救援 Linux 中，确认所有目标分区均未挂载、未用作 swap 或其他存储，使用 `lsblk -o NAME,SIZE,TYPE,FSTYPE,PARTLABEL,PARTUUID,MOUNTPOINTS` 及 `sudo parted /dev/实际eMMC整盘 print` 核实设备、分区号和起止位置。对确认可用的 Linux 文件系统分区，在 parted 交互界面执行 `name 实际分区号 secure-root`，再 `print` 复核。不要改原分区起止位置，不要将 swap 直接改名复用。无合适空间时请先规划迁移。仅修改 ext4 卷标无法满足内核的 PARTLABEL 条件。
+
+**只有已备份且允许清空整盘的测试 eMMC 才能新建 GPT。** 原固件的 [默认模板](../source/uboot-eswin/include/configs/hifive_premier_p550.h) 仍使用 `root`。不要运行旧的 `run gpt_partition`。下面是容量至少 8 GiB 的空白测试板示例，使用本版 U-Boot 支持的随机 GPT GUID。先确认 MMC 0、`help gpt` 和临时变量内容。此处无须保存环境。
+
+```text
+env set hf106_parts 'name=boot,start=1MiB,size=1024MiB,type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B;name=secure-root,size=-,type=0FC63DAF-8483-4772-8E79-3D69D8477DE4;'
+env print hf106_parts
+```
+
+以下命令会替换 MMC 0 整张分区表，分配 1 GiB 给 boot，余量给安全根。确认目标可清空后才逐条执行。
+
+```text
+gpt write mmc 0 ${hf106_parts}
+mmc rescan
+mmc part
+```
+
+无论采用哪种方法，回到 U-Boot 复核 GPT、大小和所选设备，并检查 `env print fastboot_partition_alias_boot fastboot_partition_alias_secure-root`。变量未定义表示未设置别名。如有重定向或分区名不符，停止烧录。新 firstboot 只生成 SSH 主机密钥，不会自动改分区或扩容。
+
+### 6.4 用 USB Fastboot 写 eMMC
 
 用数据线将 USB0 接到主机。板端输入 `fastboot usb 0`。本分支默认目标是 MMC 0，[U-Boot Fastboot](https://docs.u-boot.org/en/latest/android/fastboot.html) 按 GPT 分区名匹配。回到第 4 节的 **Linux 烧录主机**，先执行 `fastboot devices`，只保留目标板，检查序列号。以下示例限单板。主机无 USB 权限时请先配置设备权限。
 
@@ -417,27 +410,37 @@ env print emmc_dev partitions gpt_partition
 fastboot devices
 fastboot getvar max-download-size
 fastboot getvar partition-size:boot
-fastboot getvar partition-size:root
+fastboot getvar partition-size:secure-root
 ```
 
 个别固件不支持全部 getvar，请回到 `mmc part` 核对。目标或容量不明时停止。本版 Fastboot 缓冲区为 256 MiB，主机用 `-S 128M` 分块传输大镜像。确认目标后逐条执行，前一条成功才继续。
 
 ```bash
+fastboot -S 128M flash secure-root "$SEC"
 fastboot -S 128M flash boot "$BOOT"
-fastboot -S 128M flash root "$ROOT"
 ```
 
-检查主机所有分块均为 OKAY，板端无写入错误。完成后用 `fastboot reboot` 重启，或按板端提示退出 Fastboot 后在 U-Boot 执行 `boot`。使用 SPI 启动，拔下多余启动介质。若固件不接受稀疏分块，停止并核对厂商客户端和 U-Boot 版本，避免将整个 5 GiB 镜像载入安全域地址。
+检查主机所有分块均为 OKAY，板端无写入错误。完成后用 `fastboot reboot` 重启，或按板端提示退出 Fastboot 后在 U-Boot 执行 `boot`。使用 SPI 启动，拔下多余启动介质。若固件不接受稀疏分块，停止并核对厂商客户端和 U-Boot 版本，避免将整个镜像载入安全域地址。核对串口实际从 eMMC boot 读取 extlinux、内核、initramfs 和普通 DTB。若有其他引导介质或历史环境抢先启动，先中止并核对启动顺序。安全根如需使用更大的分区，可从救援环境离线扩容，仅操作已核实、未挂载的 eMMC `secure-root`。第 5 节的脚本只适用于 SATA 普通根。
 
 ## 7. 登录、启动与验收
 
-**UART3 普通系统**。看到 `hf106-normal` 后以 `eswin` 登录。本批初始密码为 `eswin`，自行构建时使用预设的普通侧密码或 `normal-T.password` 中的随机密码。先改密。安全 Linux 此时尚未启动，UART0 没有登录提示是正常的。
+**UART3 普通系统**。看到 `hf106-normal` 后以 `eswin` 登录。使用预设的普通侧密码或 `normal-T.password` 中的随机密码。先改密。安全 Linux 此时尚未启动，UART0 没有登录提示是正常的。
 
 ```bash
 passwd
 hostname
-findmnt /
-findmnt /boot
+cat /proc/cmdline
+findmnt -no SOURCE,MAJ:MIN,FSTYPE,OPTIONS /
+findmnt -M /boot
+lsblk -o NAME,MAJ:MIN,SIZE,FSTYPE,UUID,PARTLABEL,MOUNTPOINTS
+df -hT /
+swapon --show
+sudo dmesg | grep -Ei 'ahci|ata[0-9]|mounted root|EXT4-fs'
+```
+
+普通根应位于 SATA，UUID 与第 4 节一致。`findmnt -M /boot` 应无输出并返回 1。核对 SATA 分区和 `df` 容量，确认没有探测到板载 eMMC、没有使用其交换区。SD 卡可能也使用 mmcblk 编号。若看到原安全盘、意外挂载或存储错误，停止操作。检查通过后再继续。
+
+```bash
 grep -E '^(processor|hart)' /proc/cpuinfo
 cd /home/eswin/penglai
 ls -lh
@@ -451,10 +454,10 @@ cat run.sh
 | ------------ | ------------------------------------------------------------------------------------- |
 | 上电         | 固件日志出现 `cold boot hart 0, secure boot hart 3`，普通侧可登录                   |
 | 运行 run.sh  | 固件输出 `hart 3 measuring secure Linux and DTB`，随后 `Authenticate succeed`     |
-| 进入安全内核 | UART0 有内核输出，命令行含 `root=/dev/sda1` 与 `mem=2G`，发现 SATA 磁盘和第一分区 |
+| 进入安全内核 | UART0 有内核输出，命令行含 `root=PARTLABEL=secure-root` 与 `mem=2G`，发现 eMMC 及 secure-root 分区 |
 | 完成启动     | UART0 出现 `hf106-secure` 登录提示，能登录并确认实际根挂载                          |
 
-**UART0 安全系统**。看到 `hf106-secure` 后以 `eswin` 登录。本批初始密码仍为 `eswin`，普通侧改密不影响安全侧。自行构建时使用预设的安全侧密码或 `secure-T.password` 中的随机密码。执行 `passwd` 设置独立的新密码。
+**UART0 安全系统**。看到 `hf106-secure` 后以 `eswin` 登录。普通侧改密不影响安全侧。使用预设的安全侧密码或 `secure-T.password` 中的随机密码。执行 `passwd` 设置独立的新密码。
 
 ```bash
 passwd
@@ -462,25 +465,25 @@ hostname
 uname -r
 cat /proc/cmdline
 findmnt -no SOURCE,FSTYPE,OPTIONS /
-lsblk -o NAME,SIZE,FSTYPE,MOUNTPOINTS /dev/sda
+lsblk -o NAME,MAJ:MIN,SIZE,FSTYPE,PARTLABEL,MOUNTPOINTS
 df -hT /
 grep -E '^(processor|hart)' /proc/cpuinfo
 grep -E 'MemTotal|CmaTotal|CmaFree' /proc/meminfo
 sudo cat /proc/iomem
-sudo dmesg | grep -Ei 'ahci|ata[0-9]|sda|mounted root|EXT4-fs'
+sudo dmesg | grep -Ei 'mmc|sdhci|mounted root|EXT4-fs'
 systemctl --failed
 ip -br addr
 ```
 
-预期安全根为 `/dev/sda1`、ext4、可读写。若显示 `/dev/root`，用 `findmnt -no MAJ:MIN /` 与 `lsblk -o NAME,MAJ:MIN,FSTYPE,MOUNTPOINTS` 核对。完成 5.3 后，对照 `lsblk` 的第一分区容量和 `df -hT /` 的文件系统总量。8 GiB 分区的总量应接近 8 GiB，元数据、已用空间和预留块会减少可用容量。
+预期安全根为 eMMC 的 `secure-root`，ext4 可读写。若显示 `/dev/root`，用 `findmnt -no MAJ:MIN /` 和 `lsblk` 的设备号核对。安全侧不应探测到板载 SATA。两侧同时读写各自的测试文件并校验内容，观察中断、超时、复位及 SMMU/TBU 错误，验证多次冷启动。设备树禁用节点只控制驱动探测，不能单独证明 MMIO 与 DMA 隔离。
 
 普通侧物理 hart 为 0、1、2，安全侧逻辑 CPU0 对应物理 hart 3。安全 RAM 范围为 `[0xc0000000,0x140000000)`，预留区及内核会影响可用内存，CMA 为 512 MiB。两个内核版本均为 `6.6.18-eic7x`，仅凭版本字符串不能确认模块配套。
 
-串口验收通过后再配置网络和 SSH。不要假定旧静态 IP、旧密钥、Java、业务服务或隔离目录已部署。普通侧的 `./test.sh` 另测证明接口，可能需要额外启动标识。不要以它代替串口和根挂载检查。重启或断电前先分别正常停止业务并同步两个文件系统。按板级复位设计操作，不能假定重启普通 Linux 会安全卸载 SATA。
+串口验收通过后再配置网络和 SSH。不要假定旧静态 IP、旧密钥、Java、业务服务或隔离目录已部署。普通侧的 `./test.sh` 另测证明接口，可能需要额外启动标识。不要以它代替串口和根挂载检查。重启或断电前先分别正常停止业务并同步两个文件系统。按板级复位设计操作，不能假定重启普通 Linux 会让安全系统安全卸载 eMMC。
 
 ### SSH 连接与换钥
 
-**先在离线串口换钥。** 本批两侧均信任仓库测试公钥，指纹为 `SHA256:yZHvMvmOXtVXiXHQxZwiv+37uEacsSd3ouVQqnzYixw`。持有对应私钥并能解锁的人可使用这项授权。请在客户端使用自己的密钥。若尚未准备，在客户端执行以下命令并设置独立的私钥口令。
+**先在离线串口换钥。** 默认镜像不安装用户公钥。若按第 2 节配置了仓库测试公钥，指纹为 `SHA256:yZHvMvmOXtVXiXHQxZwiv+37uEacsSd3ouVQqnzYixw`。持有对应私钥并能解锁的人可使用这项授权。请在客户端使用自己的密钥。若尚未准备，在客户端执行以下命令并设置独立的私钥口令。
 
 ```bash
 install -d -m 700 "$HOME/.ssh"
@@ -515,7 +518,7 @@ cat "$HOME/.ssh/hf106_deploy.pub"
 ssh -o IdentitiesOnly=yes -i "$HOME/.ssh/hf106_deploy" "eswin@${BOARD_IP}"
 ```
 
-**仅在隔离实验网测试仓库密钥。** 若要在换钥前验证测试授权，在客户端从[本批源码](https://github.com/Fly0307/penglai-eswin/tree/ec39bce2be17fb92ddfd25b17e698cb7923cad43)根目录执行以下命令。`secure_rsa` 有独立的私钥解锁口令，不能用板上登录密码代替。没有解锁口令时直接按上文换钥。完成实验后必须在两侧撤销测试授权。
+**仅在隔离实验网测试仓库密钥。** 若已预装测试公钥且要在换钥前验证授权，在客户端从本分支源码根目录执行以下命令。`secure_rsa` 有独立的私钥解锁口令，不能用板上登录密码代替。没有解锁口令时直接按上文换钥。完成实验后必须在两侧撤销测试授权。
 
 ```bash
 client_dir=$(mktemp -d)
@@ -527,17 +530,18 @@ ssh -o IdentitiesOnly=yes -i "$client_dir/test-key" "eswin@${BOARD_IP}"
 
 | 改动                                | 建议                                                                                                                                              |
 | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 修改普通内核、模块或 DTB | 更新 eMMC boot 中的普通启动文件及 SATA 上匹配的模块和驱动。普通系统本地 `/boot` 不会同步到 eMMC，避免直接在普通侧升级内核包后重启 |
 | 只加普通应用、日志目录              | 只改普通系统，无须制作安全镜像                                                                                                                    |
 | 只改安全用户空间                    | 可在安全侧做有备份的增量更新，或只更换配套的 secure-root。内核、DTB 及加载地址不变时无需为文件系统重新签名                                        |
 | 修改安全内核、模块或安全 DTB        | 重新构建安全内核并重新打包签名。更新普通根中的安全载荷和签名，并同步安全侧匹配的模块与 penglai_secure.ko。若更换整个普通 root，注意会覆盖本地配置 |
 | 调整 hart、内存、DTB 地址、固件验签公钥 | 重新核对固件、两套设备树、内核、驱动和签名。先用新批次整套产物在备用介质验收                                                                      |
 | 升级旧的 1+3 或早期 3+1             | 不沿用旧 `run.sh` 和 `ccs-file`。当前 DTB 地址为 `0x110000000`，不要使用 `0x186000000` 或 `0x120000000`                                 |
 
-检查现有安全盘时，确认 ext4 完整，`/sbin/init` 可执行，内核能直接找到 sda1，fstab 没有指向缺失的必需分区，模块和设备固件匹配。旧盘里的 `/boot/vmlinuz-*` 不参与本分支的安全启动。两侧使用 `CONFIG_CMDLINE_FORCE=y`。迁移到其他设备需要同步改内核配置、设备树、制镜与 fstab，再更新签名载荷。不要同时让两套 Linux 驱动同一 SATA 控制器。
+检查现有安全盘时，确认 ext4 完整，`/sbin/init` 可执行，内核能直接找到 `PARTLABEL=secure-root`，fstab 没有指向缺失的必需分区，模块和设备固件匹配。旧盘里的 `/boot/vmlinuz-*` 不参与本分支的安全启动。两侧使用 `CONFIG_CMDLINE_FORCE=y`。迁移到其他设备需要同步改内核配置、设备树、制镜与 fstab，再更新签名载荷。不要同时让两套 Linux 驱动同一 SATA 控制器。
 
 ## 9. 历史安全盘与备份
 
-早期版本使用内嵌 CPIO 或单独部署的 SATA 业务盘。部分业务盘将用户数据放在第二分区，并依赖交换区、加密目录和配套服务。当前最小系统只需要第一分区，不含旧业务和用户数据。首次测试请使用独立备用盘。
+早期版本使用内嵌 CPIO 或单独部署的 SATA 业务盘。部分业务盘将用户数据放在第二分区，并依赖交换区、加密目录和配套服务。当前安全系统只需 eMMC 上的安全根分区，不含旧业务和用户数据。首次测试请使用独立备用盘。
 
 迁移前备份原分区表、各分区及必要的密钥，在隔离的副本上检查 `/etc/fstab`、模块、服务和首次启动脚本。部分旧脚本会改动 eMMC 分区。Partclone 备份须用匹配工具恢复，不能把压缩备份当成 ext4 直接烧录。需要保留业务时请先在副本上完成恢复验收。
 
@@ -548,14 +552,15 @@ ssh -o IdentitiesOnly=yes -i "$client_dir/test-key" "eswin@${BOARD_IP}"
 | 仍提示找不到 rootfs.cpio.gz 或 penglai-files            | 核对提交、选项 4 和四个子模块。不要走旧的 CPIO 或桌面制镜入口                                            |
 | `newuidmap` 失败、`Exec format error`               | 检查用户命名空间、subuid/subgid、binfmt 和 qemu-user-static。核对基础 tar 是 riscv64                     |
 | 制镜只出现一部分文件                                    | 查第一个报错、临时空间、两侧 deb 的数量及版本、签名材料。失败文件不要烧录                                |
-| Fastboot 找不到 boot/root 或提示下载过大                | 核对 USB0、MMC 0、GPT 分区名、容量、缓冲区与主机分块选项。不要把安全镜像发到 root                        |
+| Fastboot 找不到 boot/secure-root 或提示下载过大                | 核对 USB0、MMC 0、GPT 分区名、容量、缓冲区与主机分块选项。不要把安全镜像发到 root                        |
 | 普通侧能登录，UART0 无输出                              | 先运行普通侧 run.sh。核对串口、host 和模块错误、hart 3 唤醒与签名日志                                    |
 | `Authenticate failed`                                 | 核对固件授权公钥、Image、DTB、加载地址和 ccs-file 是否同批。不要关闭验签                                 |
-| `Waiting for root device /dev/sda1`                   | 核查 SATA 供电、线缆、枚举、AHCI、中断和第一分区。不要在普通侧开启同一 SATA 控制器排查                   |
-| 第一分区明显大于 4000 MiB，安全侧根文件系统仍约 3.9 GiB | 核对实际根设备，确认是否漏做 5.3。已经使用的盘先备份、正常关机，离线核实分区和文件系统后再扩容，不要重刷 |
+| `Waiting for root device PARTLABEL=secure-root`                   | 核查 eMMC SDHCI 探测、中断和 GPT 名称，检查是否误用旧版 DTB 或只设置了 ext4 卷标                   |
+| 普通侧进入 initramfs 或找不到 UUID | 检查 SATA 供电、AHCI、接线、initramfs、新 UUID 及 eMMC boot 中实际加载的普通 DTB |
+| SATA 第一分区明显大于 5 GiB，普通根仍约 5 GiB | 核对实际根设备，确认是否漏做 5.3。已经使用的盘先备份、正常关机，离线核实分区和文件系统后再扩容，不要重刷 |
 | VFS 无法挂载、找不到 init、进入 emergency               | 检查 ext4 是否写到分区、`/sbin/init`、模块和 fstab。旧盘缺 sda2、sda3 或隔离挂载时尤其常见             |
 | 只能登录，旧服务或认证接口不可用                        | 最小系统未还原原业务、加密目录或启动标识，逐项迁移并单独验收                                             |
 
-**回退与交付记录。** 保留原始固件、原 GPT、旧的两侧分区及业务数据。出错时先保存两个串口日志，断电换回原 SATA，按原板级恢复流程还原匹配的 SPI 与 eMMC。
+**回退与交付记录。** 保留原始固件、原 GPT、旧的两侧分区及业务数据。出错时先保存两个串口日志，断电移除测试盘，先按原板级恢复流程还原匹配的 SPI 与 eMMC（含 GPT、boot 和原普通根），确认原普通 DTB 禁用了 SATA 后再断电接回原安全 SATA。
 
-**验证范围**覆盖 `20261230-211317` 批次。使用本分支已编译的 HF106 固件、内核包和签名载荷，按 `ec39bce` 的制镜脚本重新生成三个分区镜像。已核对账号口令、sudo、SSH 公钥及认证配置、文件系统、载荷与设备树和 QEMU 早期内存布局。尚需实板验证启动、串口登录、SSH 连接、验签、SATA 挂载和硬件隔离。
+**验证范围**见[部署与验收](HF106.md#已验证的内容)。模拟器无法代替实板的双串口、SATA 与 eMMC 并发读写、验签和隔离验证。

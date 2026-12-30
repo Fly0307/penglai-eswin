@@ -37,7 +37,7 @@ ASM
     -DDTBPA="$addr" -o "$tmp/entry.elf" "$tmp/entry.S"
 "${cross}objcopy" -O binary "$tmp/entry.elf" "$tmp/entry.bin"
 
-# There is no SATA disk. Terminate the emulator after the early boot sample.
+# The board eMMC controller is absent. Terminate the emulator after the early boot sample.
 rc=0
 timeout -k 2s 6s qemu-system-riscv64 -M virt -m 4G -nic none -no-reboot \
     -display none -serial stdio -monitor none -bios default -kernel "$tmp/entry.bin" \
@@ -54,6 +54,7 @@ expect() {
         exit 1
     fi
 }
+expect 'root=PARTLABEL=secure-root rootfstype=ext4 rootwait rw'
 expect 'node   0: [mem 0x00000000c0000000-0x000000013fffffff]'
 expect '0x0000000100000000..0x0000000100000fff (4 KiB) map non-reusable tee-report@100000000'
 expect '0x0000000110000000..0x00000001101fffff (2048 KiB) map non-reusable secure-dtb@110000000'

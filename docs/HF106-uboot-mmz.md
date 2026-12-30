@@ -1,6 +1,6 @@
 # HF106 部署后修改 U-Boot、保存环境变量与调整 MMZ
 
-适用于 HiFive Premier P550（HF106，16 GiB），以 `p550/3plus1-2g` 分支[部署说明](HF106.md#源码和配置核对)中列出的四个子模块提交为准。示例保持普通域 hart 0–2、安全域 hart 3、安全内存 2 GiB。下面三项可以分开做，建议每次只改一项。
+适用于 HiFive Premier P550（HF106，16 GiB），以 `p550/3plus1-2g-sata-root` 分支[部署说明](HF106.md#源码和配置核对)中列出的四个子模块提交为准。示例保持普通域 hart 0–2、安全域 hart 3、安全内存 2 GiB。下面三项可以分开做，建议每次只改一项。
 
 | 需求 | 最小改动 | 需要更新的内容 |
 |---|---|---|
@@ -215,19 +215,19 @@ fdtget -tx "$dtb" /reserved-memory/mmz_nid_0_part_0 reg
 
 ### 保留原 DTB，先试一次启动
 
-1. 在普通 Linux 执行 `findmnt /boot`、`lsblk -f`，确认 eMMC 的 boot 分区已正确挂载。先记录第 4 节的基线。检查 `/boot/extlinux/extlinux.conf` 中当前启动项。本分支的启动项使用 `fdtdir /dtbs/linux-image-6.6.18-eic7x/`。[U-Boot 的 extlinux 解析](../source/uboot-eswin/boot/pxe_utils.c)会把它与 `fdtfile` 拼接。若板上使用显式 `fdt`、FIT 或其他启动脚本，先按实际机制确认选树方式，以下临时切换不一定生效。
+1. 在普通 Linux 先记录第 4 节的基线。普通侧不能访问 eMMC，直接改 SATA 上的 `/boot` 无效。正常停机后，从独立救援系统启动，核实 eMMC 的 `boot` 分区并备份，将它挂载到空目录 `/mnt/hf106-boot`。检查 `/mnt/hf106-boot/extlinux/extlinux.conf` 中当前启动项。本分支的启动项使用 `fdtdir /dtbs/linux-image-6.6.18-eic7x/`。[U-Boot 的 extlinux 解析](../source/uboot-eswin/boot/pxe_utils.c)会把它与 `fdtfile` 拼接。若板上使用显式 `fdt`、FIT 或其他启动脚本，先按实际机制确认选树方式，以下临时切换不一定生效。
 
-2. 将构建机上 `$dtb` 指向的文件传到普通 Linux 的 `/tmp/hf106-mmz-test.dtb`。比对两端 SHA-256。下面命令在普通 Linux 执行，仅新增一个测试文件。若目的文件已存在，请换一个新名称并同步修改下一步命令。
+2. 将构建机上 `$dtb` 指向的文件传到救援系统的 `/tmp/hf106-mmz-test.dtb`。比对两端 SHA-256。下面命令在救援系统执行，仅新增一个测试文件。若目的文件已存在，请换一个新名称并同步修改下一步命令。
 
    ```bash
-   dest=/boot/dtbs/linux-image-6.6.18-eic7x/eswin/hf106-mmz-test.dtb
+   dest=/mnt/hf106-boot/dtbs/linux-image-6.6.18-eic7x/eswin/hf106-mmz-test.dtb
    sha256sum /tmp/hf106-mmz-test.dtb
-   mountpoint -q /boot && test ! -e "$dest" &&
+   mountpoint -q /mnt/hf106-boot && test ! -e "$dest" &&
        sudo install -m 0644 /tmp/hf106-mmz-test.dtb "$dest" &&
        sha256sum "$dest" && sync
    ```
 
-3. 重启，进入 U-Boot。记录 `bootcmd`、`fdtfile` 和 `fdt_addr_r`。仅在确认当前 `bootcmd` 走本分支的 `bootflow scan;`、`fdt_addr_r` 有效且文件位置正确后执行。**本次不执行 `env save`。**
+3. 确认写入成功并执行 `sudo umount /mnt/hf106-boot`。退出救援系统，拔除救援介质，重启进入 U-Boot。记录 `bootcmd`、`fdtfile` 和 `fdt_addr_r`。仅在确认当前 `bootcmd` 走本分支的 `bootflow scan;`、`fdt_addr_r` 有效且文件位置正确后执行。**本次不执行 `env save`。**
 
    ```text
    env print bootcmd fdtfile fdt_addr_r
@@ -290,7 +290,7 @@ if [ -e /proc/umap/vb ]; then sudo cat /proc/umap/vb; fi
 ### 验证内存收益和业务影响
 
 1. 比较同一内核下的 `MemTotal`，增量应接近第 3 节预估值。内核管理开销可能造成差异。`MemFree` 随负载变化，不宜作为主要判据。若节点仍为默认值，先检查串口中实际加载的 DTB 路径。
-2. 确认普通侧为 hart 0、1、2，安全区预留仍在（`reservedtmemory@c0000000/reg` 应为 `00000000 c0000000 00000000 80000000`），再按[原启动顺序](HF106.md)运行 `run.sh`，检查度量、验签、hart 3 和 SATA 根挂载。
+2. 确认普通侧为 hart 0、1、2，安全区预留仍在（`reservedtmemory@c0000000/reg` 应为 `00000000 c0000000 00000000 80000000`），再按[原启动顺序](HF106.md)运行 `run.sh`，检查度量、验签、hart 3 和 eMMC 安全根挂载。
 3. 在默认配置和方案 A 下，用实际业务同时运行最高分辨率、最大路数的视频任务及需要的 NPU、SCPU 任务。分别在空闲、峰值和停止后读取 `/proc/umap/vb`（若存在），对照 `total size` 和 `free mem size`，并检查分配、读写和释放能否完成。该接口显示十六进制字节数，**只读即可**，写入会触发 [VB 驱动](../source/linux-eswin/drivers/memory/eswin/es_mmz_vb/mmz_vb.c)释放缓冲池。
 4. 在方案 B 下运行计划保留的全部业务，确认没有服务依赖已移除的设备。检查日志中有无新增的 `dmabuf-heap alloc from kernel fail`、内存分配错误或设备超时。仅能正常登录无法证明外设可用。
 

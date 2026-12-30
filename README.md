@@ -16,7 +16,7 @@
 | ---------- | ------------------------------------------------ | --------------------------------------------- |
 | 物理 hart  | 0、1、2                                          | 3                                             |
 | 内存       | 在 16 GiB 板上，安全区外 14 GiB，另有 MMZ 等预留 | 2 GiB，物理范围 `[0xc0000000, 0x140000000)` |
-| 根文件系统 | eMMC，按 UUID 挂载                               | SATA `/dev/sda1`，ext4                      |
+| 根文件系统 | SATA，按 ext4 UUID 挂载 | eMMC，按 GPT 分区名 `secure-root` 挂载                      |
 | 控制台     | UART3，115200 8N1                                | UART0，115200 8N1                             |
 | 内核配置   | `eic7700_TUN_defconfig`                        | `eic7700_defconfig`                         |
 
@@ -28,41 +28,37 @@
 
 ## 运行测试
 
-### 直接下载镜像部署
+### eMMC 引导、普通根在 SATA、安全根在 eMMC
 
-[下载 HF106 预编译镜像（Seafile 公开分享，约 272 MiB）](https://ipads.sjtu.edu.cn:1313/d/0469a42d0ab14da7a636/) · [校验与解压](docs/HF106-rootfs.md#下载并校验预编译镜像) · [烧录与启动](docs/HF106-rootfs.md#4-写盘前逐项对照)
+本分支保留 SPI 固件和 eMMC 引导。U-Boot 读完 eMMC 的 boot 分区后，普通 Linux 只接管 SATA 存储，安全 Linux 启动后接管 eMMC。普通侧运行时不挂载 eMMC 的 `/boot`，修改普通根内的 `/boot` 不会更新实际引导文件。
 
-批次 `20261230-211317` 基于 [ec39bce](https://github.com/Fly0307/penglai-eswin/tree/ec39bce2be17fb92ddfd25b17e698cb7923cad43)，适用于 16 GiB P550 HF106。下载全部 8 个文件。无需编译、下载 `base.tar` 或另做安全 rootfs。该批次已通过离线检查和 QEMU 早期内存检查，仍需实板验收。
+**请从本分支构建或使用本分支同批次产物。** 原分支的 Seafile 镜像（含 `20261230-211317`）使用相反的存储分配，不能交换写盘位置复用。先保留原机备份并断开原安全盘，使用备用 SATA 盘。
 
-**普通系统（UART3）和安全系统（UART0）的用户名、初始登录密码及初始 sudo 密码均为 `eswin`。** 仅限本批次隔离测试。两侧首次登录后分别执行 `passwd`，sudo 随后使用本侧新密码。root 密码锁定，SSH 只允许公钥认证。两侧都已安装仓库测试公钥 `secure_rsa.pub`。联网部署前务必[更换或移除两侧测试公钥](docs/HF106-rootfs.md#ssh-连接与换钥)。
+| 文件 | 目标 | 内容 |
+| --- | --- | --- |
+| `bootloader_HF106.bin` | SPI NOR | 兼容的 3+1 固件可保留 |
+| `boot-HF106-T.ext4` | eMMC GPT 分区 `boot` | 100 MiB，普通内核、initramfs、DTB 和 extlinux |
+| `root-HF106-T.ext4` | SATA 第一分区 | 5 GiB，普通根及签名后的安全载荷 |
+| `secure-root-HF106-T.ext4` | eMMC GPT 分区 `secure-root` | 4000 MiB，安全根和模块 |
 
-| 下载文件                                                 | 烧录目标                                                                              |
-| -------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| `bootloader_HF106.bin`                                 | SPI NOR                                                                               |
-| `boot-HF106-20261230-211317.ext4.zst`                  | 解压后写入 eMMC 的 boot 分区                                                          |
-| `root-HF106-20261230-211317.ext4.zst`                  | 解压后写入 eMMC 的 root 分区，含安全内核、DTB 和签名                                  |
-| **`secure-root-HF106-20261230-211317.ext4.zst`** | **安全根文件系统**，解压后为 4000 MiB，写入 SATA 第一分区（板上 `/dev/sda1`） |
-
-三个 ext4 都是分区镜像。空 SATA 盘先按[分区与写入步骤](docs/HF106-rootfs.md#5-给安全系统准备-sata)准备，已有业务数据的盘请勿覆盖。若第一分区大于 4000 MiB，写入并回读校验通过后，可在烧录主机上[离线扩容 SATA 根文件系统](docs/HF106-rootfs.md#53-烧录后离线扩容)。首次启动不会自动扩容。
-
-需要修改固件、内核或用户空间时，再按下文从源码构建。
+三个 ext4 均为分区镜像。按[部署指南](docs/HF106-rootfs.md#4-写盘前逐项对照)核对目标，按[第 5.3 节](docs/HF106-rootfs.md#53-烧录后离线扩容)扩展 SATA 文件系统以使用大盘容量。**不要执行旧的 `fastboot flash root`，它指向 eMMC。** 安全根的 GPT 分区名必须唯一且完全匹配，详见[第 6.3 节](docs/HF106-rootfs.md#63-检查-emmc-分区)。
 
 ### 代码仓库初始化
 
-首次构建请直接拉取 `p550/3plus1-2g` 和主仓库指定的四个子模块提交。下面使用浅克隆减少历史记录的下载量，开发时如需完整历史可去掉 `--depth 1 --shallow-submodules`。不需要离线增量包或另行打补丁。
+远端发布本分支及两个内核提交后，首次构建请拉取 `p550/3plus1-2g-sata-root` 和主仓库指定的四个子模块提交。下面使用浅克隆减少历史记录的下载量，开发时如需完整历史可去掉 `--depth 1 --shallow-submodules`。不需要离线增量包或另行打补丁。
 
 ```bash
-git clone --branch p550/3plus1-2g --depth 1 --shallow-submodules \
+git clone --branch p550/3plus1-2g-sata-root --depth 1 --shallow-submodules \
     --recurse-submodules --jobs 4 https://github.com/Fly0307/penglai-eswin.git
 cd penglai-eswin
 git submodule status --recursive
 ```
 
-更新现有检出时，先保存主仓库和子模块的本地修改，再在主仓库根目录依次执行。如果只克隆过默认分支且找不到目标分支，先执行 `git remote set-branches --add origin p550/3plus1-2g` 和 `git fetch origin`。下列命令也会初始化缺失的子模块。
+更新现有检出时，先保存主仓库和子模块的本地修改，再在主仓库根目录依次执行。如果只克隆过默认分支且找不到目标分支，先执行 `git remote set-branches --add origin p550/3plus1-2g-sata-root` 和 `git fetch origin`。下列命令也会初始化缺失的子模块。
 
 ```bash
-git switch p550/3plus1-2g
-git pull --ff-only origin p550/3plus1-2g
+git switch p550/3plus1-2g-sata-root
+git pull --ff-only origin p550/3plus1-2g-sata-root
 git submodule sync --recursive
 git submodule update --init --recursive
 git submodule status --recursive
@@ -70,7 +66,7 @@ git submodule status --recursive
 
 四行状态均应以空格开头。若显示 `-`、`+` 或 `U`，先检查[子模块版本](docs/HF106.md#源码和配置核对)。普通更新按主仓库记录的提交检出，子模块处于分离 HEAD 属于正常现象。两套 Linux 共用同一远程仓库，各自使用不同的提交。
 
-[.gitmodules](.gitmodules) 的 `branch` 用于开发者主动跟踪远端分支。部署时请使用上面的命令，避免 `git submodule update --remote` 拉到尚未配套测试的提交。浅克隆可能只跟踪子模块的默认分支，开发时可按需显式拉取目标分支，例如在普通内核子模块中执行 `git fetch origin p550/3plus1-2g-linux-eswin`，核对 `FETCH_HEAD` 后再创建工作分支。
+[.gitmodules](.gitmodules) 的 `branch` 用于开发者主动跟踪远端分支。部署时请使用上面的命令，避免 `git submodule update --remote` 拉到尚未配套测试的提交。浅克隆可能只跟踪子模块的默认分支，开发时可按需显式拉取目标分支，例如在普通内核子模块中执行 `git fetch origin p550/3plus1-2g-sata-root-linux-eswin`，核对 `FETCH_HEAD` 后再创建工作分支。
 
 ### 编译环境
 
@@ -89,7 +85,7 @@ echo "$board_name"
 
 ### 获取 RockOS 基础文件系统
 
-两套根镜像由同一个 riscv64 用户空间分别生成。仓库不包含 `base.tar`。[预编译镜像](#直接下载镜像部署)、整盘备份、分区 ext4 和 `rootfs.cpio.gz` 均不能直接作为 `ROCKOS_TAR`。
+两套根镜像由同一个 riscv64 用户空间分别生成。仓库不包含 `base.tar`。预编译镜像、整盘备份、分区 ext4 和 `rootfs.cpio.gz` 均不能直接作为 `ROCKOS_TAR`。
 
 **方式一，使用已有的可信基础包。** 向提供构建环境的团队获取已核验的 riscv64 RockOS 根目录 tar 和独立提供的校验值。解包后顶层应直接包含 `etc/`、`usr/` 等目录，保留数字 UID/GID，不含预装板级内核和 `eswin` 用户。包清单及格式要求见[制镜说明](source/mkimg-eswin/readme.txt)。将示例路径改成构建机上的绝对路径，核对摘要后再继续。
 
@@ -111,7 +107,7 @@ export ALLOW_LEGACY_ROCKOS=1
 
 ### 自行制镜时设置账号和密钥
 
-自行构建默认配置与本批预编译包不同。两侧的 `eswin` 登录密码也用于该侧 sudo。默认独立随机生成，root 密码锁定。需要预设 `eswin` 或本地 root 密码、安装 SSH 登录公钥时，在构建前按[自定义登录和 SSH](docs/HF106-rootfs.md#自定义登录和-ssh)设置 `HF106_LOGIN_DIR`。预设密码不会再写入输出目录。配置过的系统仅允许 SSH 公钥认证，未提供公钥时请从串口登录。
+两侧的 `eswin` 登录密码也用于该侧 sudo。默认独立随机生成，root 密码锁定。需要预设 `eswin` 或本地 root 密码、安装 SSH 登录公钥时，在构建前按[自定义登录和 SSH](docs/HF106-rootfs.md#自定义登录和-ssh)设置 `HF106_LOGIN_DIR`。预设密码不会再写入输出目录。配置过的系统仅允许 SSH 公钥认证，未提供公钥时请从串口登录。
 
 ### 完整构建或分步构建
 
@@ -157,7 +153,7 @@ linux-libc-dev_6.6.18-{build_date}+_riscv64.deb
 
 ### 编译安全 Linux
 
-本分支的安全 Linux 使用 SATA 第一分区 `/dev/sda1`。本步只编译内核和模块，下一步生成根文件系统。原来的 `rootfs.cpio.gz` 下载与复制步骤仅适用于旧版内置文件系统。
+本分支安全内核内建 eMMC 驱动，使用 `root=PARTLABEL=secure-root`。本步只编译内核和模块，下一步生成根文件系统。原来的 `rootfs.cpio.gz` 下载与复制步骤仅适用于旧版内置文件系统。
 
 ```bash
 cd "$WORK_DIR"
@@ -194,23 +190,26 @@ secure-{build_date}-{build_time}.password
 
 ### 镜像校验
 
-下载版按[预编译镜像校验步骤](docs/HF106-rootfs.md#下载并校验预编译镜像)操作。以下脚本仅适用于自行构建且保留完整构建目录的情况。用三份 ext4 文件名中相同的实际时间戳替换示例值，执行离线检查。
+以下脚本仅适用于自行构建且保留完整构建目录的情况。输入三份 ext4 文件名中相同的实际时间戳，执行离线检查。
 
 ```bash
 cd "$WORK_DIR"
-bash scripts/check_hf106.sh 20261230-211317
+read -r -p "镜像时间戳 YYYYMMDD-HHMMSS " T
+bash scripts/check_hf106.sh "$T"
 # 可选，使用 qemu-system-riscv64 检查安全内核早期内存分配
-bash scripts/check_hf106_early.sh 20261230-211317
+bash scripts/check_hf106_early.sh "$T"
+# 可选，在 QEMU virt 中分别检查普通根和安全根能否启动到串口登录提示
+bash scripts/check_hf106_roots.sh "$T"
 ```
 
 ### 镜像烧录启动
 
 按[写盘前检查、烧录和验收](docs/HF106-rootfs.md#4-写盘前逐项对照)操作，同时核对板型对应的《开发板镜像安装与升级手册_CN_v1.2.pdf》。
 
-先备份并核对分区容量。普通侧 eMMC 的 boot 和 root 分别需要至少 100 MiB 和 5 GiB，安全侧 SATA 第一分区至少 4000 MiB。三个 ext4 都是分区镜像。固件与分区的对应关系见[部署说明](docs/HF106.md)。如需使用整个 SATA 第一分区，请在接回开发板前完成[第 5.3 节的扩容和复检](docs/HF106-rootfs.md#53-烧录后离线扩容)。
+先备份并核对分区容量。eMMC 的 boot 和 secure-root 分别需要至少 100 MiB 和 4000 MiB，普通侧 SATA 第一分区至少 5 GiB。三个 ext4 都是分区镜像。固件与分区的对应关系见[部署说明](docs/HF106.md)。如需使用整个 SATA 第一分区，请在接回开发板前完成[第 5.3 节的扩容和复检](docs/HF106-rootfs.md#53-烧录后离线扩容)。
 
 1. 断开网络，上电后在 UART3 用 `eswin` 和普通系统初始密码登录，执行 `passwd` 修改密码。自行构建时优先使用各侧的预设密码，默认随机密码分别见构建机 `HF106/output/` 下同批次的 `normal-*.password` 与 `secure-*.password`。
-2. 在 `/home/eswin/penglai` 检查安全内核 `secure_img.img`、驱动、签名和启动程序。安全根文件系统位于 SATA 第一分区。
+2. 在 `/home/eswin/penglai` 检查安全内核 `secure_img.img`、驱动、签名和启动程序。安全根文件系统位于 eMMC 的 `secure-root` 分区。在 UART3 用 `df -hT /` 核对 SATA 扩容结果。
 
    ```bash
    eswin@hf106-normal:~$ ls
@@ -233,7 +232,7 @@ bash scripts/check_hf106_early.sh 20261230-211317
    ![normal_secure shell](images/normal_secure.png)
    左侧为secure linux环境（使用uart0），右侧为normal linux环境（使用uart3）
 
-   `run.sh` 成功返回只说明普通侧请求已提交。请在串口确认验签成功、安全 Linux 进入登录界面并挂载 SATA 根分区。在 UART0 用 `eswin` 和安全系统初始密码登录，执行 `passwd` 设置独立的新密码，再用 `df -hT /` 核对扩容后的文件系统容量。两侧改密并撤销测试密钥授权后再接入业务网络。
+   `run.sh` 成功返回只说明普通侧请求已提交。请在串口确认验签成功、安全 Linux 进入登录界面并挂载 eMMC 安全根分区。在 UART0 用 `eswin` 和安全系统初始密码登录，执行 `passwd` 设置独立的新密码，再用 `lsblk -o NAME,PARTLABEL,MOUNTPOINTS` 核对安全根分区。两侧改密并撤销测试密钥授权后再接入业务网络。
 4. 要使用 SSH，请先按[SSH 连接与换钥](docs/HF106-rootfs.md#ssh-连接与换钥)在两侧安装自己的公钥并核对主机指纹。仅在隔离实验网测试仓库密钥，客户端需持有私钥及其独立解锁口令。
 
 5. 在secure侧执行简单的java程序（需自行安装 Java 和示例）。
@@ -246,7 +245,7 @@ bash scripts/check_hf106_early.sh 20261230-211317
 
 ## secure Linux安全连接和通信
 
-本批预编译镜像已授权仓库 `secure_rsa.pub`。首次启动自动生成 SSH 主机密钥。客户端私钥 `secure_rsa` 有独立解锁口令，镜像不含该私钥。没有口令也可通过串口直接[安装自己的公钥](docs/HF106-rootfs.md#ssh-连接与换钥)，无需重新烧录。
+默认不安装 SSH 用户公钥。首次启动自动生成 SSH 主机密钥。客户端私钥 `secure_rsa` 有独立解锁口令，镜像不含该私钥。没有口令也可通过串口直接[安装自己的公钥](docs/HF106-rootfs.md#ssh-连接与换钥)，无需重新烧录。
 
 <details>
 <summary>旧版 CPIO 镜像的静态网络与重新打包示例（仅供维护旧版时参考）</summary>

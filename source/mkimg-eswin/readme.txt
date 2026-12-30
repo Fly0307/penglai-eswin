@@ -1,31 +1,24 @@
-# HF106 预编译镜像（p550/3plus1-2g，ec39bce）
-https://ipads.sjtu.edu.cn:1313/d/0469a42d0ab14da7a636/
-无需登录 Seafile。下载全部 8 个文件，按 ../../docs/HF106-rootfs.md 第 1 节或随包 README.md 校验、解压。
-本批 T=20261230-211317。无需另做 rootfs。secure-root-HF106-20261230-211317.ext4.zst
-解压后是 4000 MiB 的安全根文件系统，写入 SATA 第一分区。空盘准备见指南第 5 节。
-禁止把 .zst 直接烧录，禁止把分区镜像写入整盘。
-本批两侧用户名、初始登录和 sudo 密码均为 eswin。root 密码锁定，SSH 仅公钥登录。
-首次启动请在隔离环境分别执行 passwd。两侧均授权了 secure_rsa.pub，部署前请在两侧更换或移除测试公钥，详见指南第 7 节。
+# HF106 第一阶段存储布局（p550/3plus1-2g-sata-root）
 
-# SATA 烧录后离线扩容（可选，首次启动不会自动扩容）
-若第一分区大于 4000 MiB，请在回读比对通过后、接回开发板前，按
-../../docs/HF106-rootfs.md 第 5.3 节操作。在烧录主机核实硬盘与第一分区，
-确认分区未挂载，依次用 e2fsck 检查、resize2fs 扩至分区大小、e2fsck 只读复检。
-扩容不改变分区表。启动后在安全侧 UART0 用 df -hT / 核对容量。
+按 ../../docs/HF106-rootfs.md 第 4–7 节操作。旧分支的预编译包使用相反的根设备。
+boot-HF106-T.ext4         → eMMC GPT boot，至少 100 MiB，供 U-Boot 加载普通内核
+root-HF106-T.ext4         → SATA 第一分区，至少 5 GiB，含普通系统和签名载荷
+secure-root-HF106-T.ext4  → eMMC GPT secure-root，至少 4000 MiB，含安全用户空间
 
-# HF106 烧录 boot 和 root 分区
-先按厂商手册备份和核对已有分区表。以下示例仅适用于已有 boot 和 root 分区的 eMMC。
-将 T 替换为同一批构建时间戳。boot 至少 100 MiB，root 至少 5 GiB。
-安全侧的 secure-root-HF106-T.ext4 单独写到 SATA 第一分区，至少 4000 MiB。
--> in uboot
-fastboot usb 0
+T 为同一批构建时间戳。以上均为分区镜像。先断电取下原安全盘并做好备份。
+在烧录主机上写入备用 SATA，回读比对后按指南第 5.3 节离线扩容。
+普通系统首次启动不会自动扩容。在 UART3 用 df -hT / 核对容量。
+普通侧不挂载 eMMC boot，后续更新引导文件也需单独写入 eMMC。
 
--> host
+# eMMC 烧录
+
+必须先核实 MMC 0、分区名、容量和别名，详见指南第 6 节。旧模板的 root
+不匹配 PARTLABEL=secure-root。不要用 fastboot flash root 写 SATA。
+确认 eMMC 上的 boot 和 secure-root 均可覆盖后，在 U-Boot 运行 fastboot usb 0。
+在主机的本批镜像目录执行，逐条确认成功。
+
+fastboot -S 128M flash secure-root secure-root-HF106-T.ext4
 fastboot -S 128M flash boot boot-HF106-T.ext4
-fastboot -S 128M flash root root-HF106-T.ext4
-
--> in boot
-boot
 
 登录用户 eswin。sudo 验证本侧 eswin 的密码。默认构建时，普通侧口令见 normal-T.password，安全侧口令见 secure-T.password。
 
@@ -56,7 +49,7 @@ sudo apt install git bash rsync build-essential gcc-riscv64-linux-gnu binutils-r
     python3 python3-setuptools swig u-boot-tools mmdebstrap uidmap qemu-user-static \
     binfmt-support util-linux e2fsprogs tar initramfs-tools-core file xz-utils zstd
 
-可选的早期内存测试还需要 qemu-system-riscv64，在 Ubuntu 22.04 上可安装 qemu-system-misc。
+可选的早期内存和双根启动测试需要 qemu-system-riscv64，后者另需 sfdisk。Ubuntu 22.04 上可安装 qemu-system-misc 和 fdisk。
 离线摘要检查要求 python3 -c 'import hashlib; hashlib.new("sm3")' 能正常退出。
 检查 /proc/sys/fs/binfmt_misc/qemu-riscv64 已启用，当前用户有 subuid、subgid 范围并允许
 用户命名空间。可执行 mmdebstrap --unshare-helper id 检查映射。不要用 sudo 执行新入口。

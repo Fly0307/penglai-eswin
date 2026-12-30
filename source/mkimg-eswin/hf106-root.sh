@@ -7,7 +7,7 @@ export PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C DEBIAN_FRONTEND=noninteractiv
 side=$1
 stamp=$2
 version=6.6.18-eic7x
-uuid=80a5a8e9-c744-491a-93c1-4f4194fd690a
+uuid=a4c95b9e-4ad6-4fcb-bce6-ae29f8281220
 boot_uuid=44b7cb94-f58c-4ba6-bfa4-7d2dce09a3a5
 work=$(mktemp -d /tmp/hf106.XXXXXXXX)
 cd "$work"
@@ -66,10 +66,11 @@ chroot root systemctl enable firstboot.service
 rm -f root/etc/ssh/ssh_host_*key*
 : > root/etc/machine-id
 if [[ $side == normal ]]; then
-    printf 'UUID=%s / ext4 defaults 0 1\nUUID=%s /boot ext4 defaults 0 2\n' "$uuid" "$boot_uuid" > root/etc/fstab
+    # Only U-Boot reads eMMC boot. Normal Linux owns SATA and cannot mount eMMC.
+    printf 'UUID=%s / ext4 defaults 0 1\n' "$uuid" > root/etc/fstab
     cat >root/etc/default/u-boot <<UBOOT
 U_BOOT_PROMPT="2"
-U_BOOT_MENU_LABEL="RockOS GNU/Linux"
+U_BOOT_MENU_LABEL="HF106 RockOS (SATA root)"
 U_BOOT_PARAMETERS="console=tty3 console=ttyS3,115200 rootfstype=ext4 rootwait rw earlycon"
 U_BOOT_ROOT="root=UUID=$uuid"
 U_BOOT_FDT_DIR="/dtbs/linux-image-"
@@ -94,8 +95,8 @@ UBOOT
     prefix=root
     size=5G
 else
-    echo '/dev/sda1 / ext4 errors=remount-ro 0 1' >root/etc/fstab
-    # The signed kernel is loaded by the normal host. Only modules are needed on SATA.
+    echo 'PARTLABEL=secure-root / ext4 errors=remount-ro 0 1' >root/etc/fstab
+    # The signed kernel is loaded by the normal host. Only modules are needed on eMMC.
     dpkg-deb -x inputs/kernel.deb inputs/unpacked
     mkdir -p root/usr/lib/modules
     cp -a "inputs/unpacked/lib/modules/$version" root/usr/lib/modules/

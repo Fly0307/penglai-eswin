@@ -5,7 +5,7 @@
 [submodule "source/linux-eswin"]
 	path = source/linux-eswin
 	url = https://github.com/Fly0307/linux-stable-eswin.git
-	branch = p550/3plus1-2g-linux-eswin
+	branch = p550/3plus1-2g-sata-root-linux-eswin
 [submodule "source/uboot-eswin"]
 	path = source/uboot-eswin
 	url = https://github.com/Fly0307/u-boot-eswin.git
@@ -13,4 +13,4 @@
 [submodule "source/secure-linux-eswin"]
 	path = source/secure-linux-eswin
 	url = https://github.com/Fly0307/linux-stable-eswin.git
-	branch = p550/3plus1-2g-secure-linux-eswin
+	branch = p550/3plus1-2g-sata-root-secure-linux-eswin

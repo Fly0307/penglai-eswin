@@ -20,9 +20,20 @@ extract() {
 for img in "$boot" "$root" "$secure"; do
     e2fsck -fn "$img"
 done
+test "$(stat -c %s "$boot")" -eq $((100 * 1024 ** 2))
 test "$(stat -c %s "$root")" -eq $((5 * 1024 ** 3))
 test "$(stat -c %s "$secure")" -eq $((4000 * 1024 ** 2))
-for option in BT SERIAL_DEV_BUS CRYPTO_AES CRYPTO_SHA256; do
+grep -qx 'CONFIG_FASTBOOT_FLASH_MMC_DEV=0' uboot-eswin/.config
+grep -qx 'CONFIG_INITRAMFS_SOURCE=""' secure-linux-eswin/.config
+for config in linux-eswin/.config secure-linux-eswin/.config; do
+    for option in CMDLINE_FORCE EFI_PARTITION EXT4_FS; do
+        grep -qx "CONFIG_$option=y" "$config"
+    done
+done
+for option in AHCI_ESWIN BLK_DEV_SD BLK_DEV_INITRD; do
+    grep -qx "CONFIG_$option=y" linux-eswin/.config
+done
+for option in MMC_BLOCK MMC_SDHCI_OF_ESWIN BT SERIAL_DEV_BUS CRYPTO_AES CRYPTO_SHA256; do
     grep -qx "CONFIG_$option=y" secure-linux-eswin/.config
 done
 extract "$boot" "/vmlinuz-$version" vmlinuz
@@ -35,16 +46,36 @@ cmp "$tmp/normal.dtb" "linux-eswin/arch/riscv/boot/dts/eswin/$dtb"
 extract "$boot" /extlinux/extlinux.conf extlinux
 extract "$root" /etc/fstab normal.fstab
 extract "$secure" /etc/fstab secure.fstab
-for part in "$root" "$boot"; do
-    uuid=$(blkid -p -o value -s UUID "$part")
-    grep -Fq "UUID=$uuid " "$tmp/normal.fstab"
-    if [[ $part == "$root" ]]; then
-        grep -Fq "root=UUID=$uuid " "$tmp/extlinux"
-        grep -Fq "root=UUID=$uuid " linux-eswin/.config
-    fi
-done
-grep -q '^/dev/sda1 / ext4 ' "$tmp/secure.fstab"
-grep -q '^CONFIG_CMDLINE=.*root=/dev/sda1 .*mem=2G"' secure-linux-eswin/.config
+# U-Boot reads boot from eMMC before the two Linux systems take ownership.
+uuid=$(blkid -p -o value -s UUID "$root")
+test "$uuid" = a4c95b9e-4ad6-4fcb-bce6-ae29f8281220
+test "$(blkid -p -o value -s UUID "$boot")" = 44b7cb94-f58c-4ba6-bfa4-7d2dce09a3a5
+test "$(cat "$tmp/normal.fstab")" = "UUID=$uuid / ext4 defaults 0 1"
+test "$(cat "$tmp/secure.fstab")" = 'PARTLABEL=secure-root / ext4 errors=remount-ro 0 1'
+extract "$root" /etc/default/u-boot menu
+grep -Fxq "U_BOOT_ROOT=\"root=UUID=$uuid\"" "$tmp/menu"
+grep -Fq "linux /vmlinuz-$version" "$tmp/extlinux"
+grep -Fq "initrd /initrd.img-$version" "$tmp/extlinux"
+grep -Fq "fdtdir /dtbs/linux-image-$version/" "$tmp/extlinux"
+# Every boot menu entry and both forced kernel command lines must agree.
+check_root() {
+    awk -v root="root=$1" -v pattern="$2" '
+        $0 ~ pattern {
+            seen++
+            count=0
+            for (i=1; i<=NF; i++) if ($i ~ /^root=/) {
+                if ($i != root) exit 1
+                count++
+            }
+            if (count != 1) exit 1
+        }
+        END {if (!seen) exit 1}
+    ' "$3"
+}
+check_root "UUID=$uuid" '^[[:space:]]*append[[:space:]]' "$tmp/extlinux"
+check_root "UUID=$uuid" '^CONFIG_CMDLINE=' linux-eswin/.config
+check_root PARTLABEL=secure-root '^CONFIG_CMDLINE=' secure-linux-eswin/.config
+grep -q '^CONFIG_CMDLINE=.*rootfstype=ext4 rootwait rw .*mem=2G"' secure-linux-eswin/.config
 for file in host run.sh test.sh get_secretkey penglai_linux.ko penglai_secure.ko ccs-file secure_img.img "$dtb"; do
     extract "$root" "/home/eswin/penglai/$file" "$file"
     cmp "$tmp/$file" "penglai-files/$file"
@@ -82,13 +113,14 @@ assert len(css) == 160 and css[96:] in fw
 def get(blob, node, prop, kind='x'):
     return check_output(['fdtget', '-t', kind, blob, node, prop], text=True).strip()
 
+assert get(uboot, '/soc/sdhci@50450000', 'status', 's') == 'okay'
 for blob, expected in [(normal, {0, 1, 2}), (secure, {3})]:
     nodes = [f'/cpus/cpu@{n}' for n in range(4)]
     online = {int(get(blob, n, 'reg'), 16) for n in nodes if get(blob, n, 'status', 's') == 'okay'}
     assert online == expected, online
-    assert get(blob, '/soc/sata@0x50420000', 'status', 's') == ('okay' if blob == secure else 'disabled')
+    assert get(blob, '/soc/sata@0x50420000', 'status', 's') == ('okay' if blob == normal else 'disabled')
     assert get(blob, '/soc/mbox@50a00000', 'status', 's') == ('okay' if blob == normal else 'disabled')
-    assert get(blob, '/soc/mmc@50450000', 'status', 's') == ('okay' if blob == normal else 'disabled')
+    assert get(blob, '/soc/mmc@50450000', 'status', 's') == ('okay' if blob == secure else 'disabled')
 normal_tee = '/reserved-memory/reservedtmemory@c0000000'
 assert get(normal, normal_tee, 'reg') == '0 c0000000 0 80000000'
 props = check_output(['fdtget', '-p', normal, normal_tee], text=True).split()
