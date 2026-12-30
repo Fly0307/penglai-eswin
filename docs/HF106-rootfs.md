@@ -18,7 +18,7 @@
 (
   set -euo pipefail
   T=20261230-202939
-  echo '6474b7369ca6df35d919843a4d405ffc41276d68d59ce00125921590ba72d491  SHA256SUMS' | sha256sum -c -
+  echo 'c6584191853ceaafd7a06c42087f7f97a52e2958c662b04973927a163cfacdeb  SHA256SUMS' | sha256sum -c -
   sha256sum -c SHA256SUMS
   for part in boot root secure-root; do
     zstd -d --sparse "$part-HF106-$T.ext4.zst"
