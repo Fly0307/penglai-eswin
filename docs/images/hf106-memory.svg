@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="740" viewBox="0 0 1160 740" role="img" aria-labelledby="title desc" lang="zh-CN">
+  <title id="title">HF106 物理内存布局与安全域放大图</title>
+  <desc id="desc">从低地址到高地址，16 GiB DRAM 依次为普通侧 1 GiB、安全域 2 GiB、普通侧 11 GiB 和普通侧 MMZ 2 GiB。安全域内有内核、4 KiB 证明页、2 MiB 设备树窗口和可复用的 512 MiB CMA。</desc>
+  <defs>
+    <style>
+      text { font-family: "Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif; fill:#172f46; font-size:21px }
+      .heading { font-size:27px; font-weight:700 }
+      .sub { font-size:19px; fill:#425c72 }
+      .addr { font-family:"DejaVu Sans Mono",Consolas,monospace; font-size:21px; fill:#203950 }
+      .label { font-size:22px; font-weight:700; text-anchor:middle }
+      .note { font-size:19px; text-anchor:middle; fill:#36536a }
+      .white { fill:white }
+      .tick { fill:none; stroke:#7891a6; stroke-width:2 }
+      .edge { stroke:#0c796f; stroke-width:2; stroke-dasharray:6 5; fill:none }
+    </style>
+    <pattern id="pool" width="12" height="12" patternUnits="userSpaceOnUse">
+      <rect width="12" height="12" fill="#d2eee8"/>
+      <path d="M-3 3L3 -3 M0 12L12 0 M9 15L15 9" stroke="#abdcd1" stroke-width="2"/>
+    </pattern>
+  </defs>
+  <rect width="1160" height="740" rx="16" fill="#f8fafc"/>
+  <text x="36" y="50" class="heading">HF106 整板 DRAM · 16 GiB</text>
+  <text x="36" y="86" class="sub">普通 Linux 使用 hart 0、1、2</text>
+  <text x="590" y="50" class="heading">安全域放大图 · 2 GiB</text>
+  <text x="590" y="86" class="sub">安全 Linux 使用 hart 3</text>
+  <path d="M36 106H1124" stroke="#cbd7e1"/>
+  <!-- The shaded connector expands the same 2 GiB, without adding RAM. -->
+  <path d="M470 240L590 142V638L470 390Z" fill="#d3ede8"/>
+  <path class="edge" d="M470 240L590 142M470 390L590 638"/>
+  <!-- Main DRAM, low addresses first. -->
+  <g text-anchor="end" class="addr">
+    <text x="187" y="149" class="addr">0x80000000</text>
+    <text x="187" y="247" class="addr">0xc0000000</text>
+    <text x="187" y="397" class="addr">0x140000000</text>
+    <text x="187" y="543" class="addr">0x400000000</text>
+    <text x="187" y="645" class="addr">0x480000000</text>
+  </g>
+  <path class="tick" d="M199 142H220M199 240H220M199 390H220M199 536H220M199 638H220"/>
+  <rect x="220" y="142" width="250" height="98" fill="#dbeafe"/>
+  <rect x="220" y="240" width="250" height="150" fill="#0b716a"/>
+  <rect x="220" y="390" width="250" height="146" fill="#dbeafe"/>
+  <rect x="220" y="536" width="250" height="102" fill="#e7e1f9"/>
+  <path d="M220 536H470" stroke="#9587be" stroke-width="2"/>
+  <rect x="220" y="142" width="250" height="496" fill="none" stroke="#738ca6" stroke-width="1.5"/>
+  <text x="345" y="186" class="label">普通侧 · 1 GiB</text>
+  <text x="345" y="216" class="note">含启动固件等占用</text>
+  <text x="345" y="308" class="label white">安全域 · 2 GiB</text>
+  <text x="345" y="343" class="note white">普通侧整段预留</text>
+  <text x="345" y="459" class="label">普通侧 · 11 GiB</text>
+  <text x="345" y="491" class="note">含其他小块预留</text>
+  <text x="345" y="581" class="label">普通侧 MMZ · 2 GiB</text>
+  <text x="345" y="613" class="note">固定预留 · no-map</text>
+  <!-- Secure RAM. The Image entry is fixed but its end varies by build. -->
+  <rect x="590" y="142" width="320" height="496" fill="#e3f5f1"/>
+  <rect x="590" y="275" width="320" height="58" fill="#ffe5af"/>
+  <rect x="590" y="398" width="320" height="58" fill="#ffe5af"/>
+  <rect x="590" y="521" width="320" height="117" fill="url(#pool)"/>
+  <path d="M590 275H910M590 333H910M590 398H910M590 456H910" stroke="#be8429" stroke-width="1.5"/>
+  <path d="M590 521H910" class="edge"/>
+  <rect x="590" y="142" width="320" height="496" fill="none" stroke="#0b716a" stroke-width="2"/>
+  <text x="750" y="182" class="label">安全内核 Image 与系统内存</text>
+  <text x="750" y="218" class="note">入口 PC = 0xc0000000</text>
+  <text x="750" y="248" class="note">内核占用随构建版本变化</text>
+  <text x="750" y="312" class="label">证明页 · 4 KiB</text>
+  <text x="750" y="373" class="note">安全 Linux 内存</text>
+  <text x="750" y="435" class="label">安全 DTB · 2 MiB 固定窗口</text>
+  <text x="750" y="496" class="note">安全 Linux 内存</text>
+  <text x="750" y="572" class="label">安全侧 CMA · 512 MiB</text>
+  <text x="750" y="606" class="note">可复用 · 图示为 QEMU 选址</text>
+  <path class="tick" d="M910 142H931M910 275H931M910 333H931M910 398H931M910 456H931M910 521H931M910 638H931"/>
+  <text x="943" y="149" class="addr">0xc0000000</text>
+  <text x="943" y="282" class="addr">0x100000000</text>
+  <text x="943" y="340" class="addr">0x100001000</text>
+  <text x="943" y="405" class="addr">0x110000000</text>
+  <text x="943" y="463" class="addr">0x110200000</text>
+  <text x="943" y="528" class="addr">0x120000000</text>
+  <text x="943" y="645" class="addr">0x140000000</text>
+  <path d="M36 672H1124" stroke="#cbd7e1"/>
+  <text x="36" y="712" class="sub">物理地址向下递增 · 含起点，不含终点 · 未按比例绘制</text>
+  <text x="1124" y="712" class="sub" text-anchor="end">两侧 CMA 各 512 MiB，启动时动态选址</text>
+</svg>

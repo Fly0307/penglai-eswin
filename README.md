@@ -19,7 +19,11 @@
 | 控制台 | UART3，115200 8N1 | UART0，115200 8N1 |
 | 内核配置 | `eic7700_TUN_defconfig` | `eic7700_defconfig` |
 
-安全 DTB 在 `0x110000000`，安全 Linux 为它保留 2 MiB，另在 `0x100000000` 保留 4 KiB 证明页。更换布局或从旧版升级时，先看[安全内存划分、签名与排错](docs/HF106-secure-memory.md)。
+### 物理内存布局
+
+![HF106 的 16 GiB DRAM 中，安全域和普通侧 MMZ 各占 2 GiB。右图放大安全域，标出内核入口、证明页、DTB 和 CMA。](docs/images/hf106-memory.svg)
+
+左图按物理地址划分整板内存，右图放大同一段安全域。默认配置下，普通侧扣除安全域和 MMZ 后还剩 12 GiB，实际 `MemTotal` 还要扣除内核等占用。安全侧在 `0x100000000` 保留 4 KiB 证明页，在 `0x110000000` 保留 2 MiB DTB 窗口。详见[安全内存划分、签名与排错](docs/HF106-secure-memory.md#当前布局)。
 
 ## 运行测试
 
