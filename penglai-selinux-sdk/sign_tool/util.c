@@ -40,7 +40,7 @@ int read_file_to_buf(const char *filename, unsigned char *buffer, size_t bsize, 
 	}
 	fseek(fd, offset, 0);
 	int count = fread(buffer, 1, bsize, fd);
-    fclose(fd);
+    if (fclose(fd) != 0) return -1;
 	if(count != bsize){
 		printf("read byte number is wrong: num: %d\n", count);
 		return -1;
@@ -57,7 +57,7 @@ int write_data_to_file(const char *filename, const char *modes, unsigned char *b
 	}
 	fseek(fd, offset, 0);
 	int count = fwrite(buf, 1, bsize, fd);
-    fclose(fd);
+    if (fclose(fd) != 0) return -1;
 	if(count != bsize){
 		printf("write byte number is wrong: num: %d\n", count);
 		return -1;

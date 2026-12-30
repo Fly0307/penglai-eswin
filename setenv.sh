@@ -2,7 +2,7 @@
 export WORK_DIR=`pwd`
 export PATH="/opt/riscv/bin:$PATH"
 export ARCH=riscv
-export CROSS_COMPILE=riscv64-linux-gnu-
+export CROSS_COMPILE="${CROSS_COMPILE:-riscv64-linux-gnu-}"
 # export CROSS_COMPILE=riscv64-unknown-linux-gnu-
 # export CROSS_COMPILE=riscv64-unknown-elf-
 export RELEASE_TAG=EIC7X-2024.08
@@ -27,9 +27,9 @@ function make_bootchain()
     rsync -au --chmod=u=rwX,go=rX  --exclude .git --exclude .hg --exclude .bzr --exclude CVS $WORK_DIR/source/firmware-eswin ${WORK_DIR}/${board_name}/
     #uboot
     cd ${WORK_DIR}/${board_name}/uboot-eswin/
-    make ${uboot_config}
+    make ${uboot_config} || return 1
     sed -i "s#\(CONFIG_DEFAULT_FDT_FILE=\)\"[^\"]*\"#\1\"eswin/${dt_name}.dtb\"#" .config
-    make -j$(nproc)
+    make -j${JOBS:-$(nproc)} || return 1
     mkdir -p ${WORK_DIR}/${board_name}/output/
     cp -av u-boot.bin ${WORK_DIR}/${board_name}/output/
     cp -av u-boot.dtb ${WORK_DIR}/${board_name}/output/
@@ -42,7 +42,7 @@ function make_bootchain()
      CHIPLET_DIE_AVAILABLE="BR2_CHIPLET_1_DIE0_AVAILABLE" \
      MEM_MODE="BR2_MEMMODE_FLAT" \
      PLATFORM_CLUSTER_X_CORE="BR2_CLUSTER_4_CORE" \
-    -j $(nproc)
+    -j ${JOBS:-$(nproc)} || return 1
     cp -v build/platform/eswin/eic770x/firmware/fw_payload.bin ../output/fw_payload.bin
     #nsign
     cd ${WORK_DIR}/${board_name}/firmware-eswin
@@ -53,7 +53,7 @@ function make_bootchain()
     sed -i "${secboot_line}s#.*# in=${WORK_DIR}/${board_name}/firmware-eswin/die0_sec_fw.bin#" bootchain.config
     sed -i "${ddr_line}s#.*# in=${WORK_DIR}/${board_name}/firmware-eswin/${ddr_name}#"  bootchain.config
     sed -i "${uboot_line}s#.*# in=${WORK_DIR}/${board_name}/output/fw_payload.bin#"  bootchain.config
-    ./nsign bootchain.config
+    ./nsign bootchain.config || return 1
     cd ${WORK_DIR}/${board_name}/output
     ls -l
 }
@@ -61,11 +61,12 @@ function make_bootchain()
 function make_minimal_images()
 {
     echo "start compile debian_mkimg"
-    cd ${WORK_DIR}
-    ./scripts/update_penglaifiles.sh
+    cd "${WORK_DIR}" || return 1
+    ./scripts/update_penglaifiles.sh || return 1
     
-    desktop_image=$1
-    mkdir -p ${WORK_DIR}/$board_name;rm -rf ${WORK_DIR}/$board_name/mkimg-eswin
+    local desktop_image=${1:-}
+    mkdir -p "${WORK_DIR}/$board_name" || return 1
+    rm -rf "${WORK_DIR}/$board_name/mkimg-eswin" || return 1
     if [ -d $WORK_DIR/source/mkimg-eswin ];then
         rsync -au --chmod=u=rwX,go=rX  --exclude .git --exclude .hg --exclude .bzr --exclude CVS $WORK_DIR/source/mkimg-eswin ${WORK_DIR}/${board_name}/
     else
@@ -73,13 +74,18 @@ function make_minimal_images()
     fi
     rm -rf ${WORK_DIR}/${board_name}/penglai-files
     mkdir -p ${WORK_DIR}/${board_name}/penglai-files
-    cp -r ${WORK_DIR}/source/penglai-files/* ${WORK_DIR}/${board_name}/penglai-files
-    cd ${WORK_DIR}/$board_name/mkimg-eswin
-    chmod +x *.sh
+    cp -r ${WORK_DIR}/source/penglai-files/{penglai_linux.ko,penglai_secure.ko,host,get_secretkey,eic7700-hifive-premier-p550.dtb,secure_img.img,ccs-file,run.sh,test.sh} ${WORK_DIR}/${board_name}/penglai-files || return 1
+    cd "${WORK_DIR}/$board_name/mkimg-eswin" || return 1
+    chmod +x *.sh || return 1
+    if [[ $board_name == HF106 && -z $desktop_image ]]; then
+        bash hf106-images.sh || return 1
+        cd "$WORK_DIR/HF106/output" && ls -lh *.ext4
+        return $?
+    fi
     if [ ! -z ${desktop_image} ];then
         sudo ./mkrootfs.sh ${board_name}
     else
-	sudo ./mkrootfs_minimal.sh ${board_name}
+	sudo ./mkrootfs_minimal.sh ${board_name} || return 1
     fi
     mkdir -p ${WORK_DIR}/${board_name}/output/
     mv *.ext4 ${WORK_DIR}/${board_name}/output/
@@ -88,7 +94,8 @@ function make_minimal_images()
 }
 
 function make_secure_boot(){
-    mkdir -p ${WORK_DIR}/$board_name;rm -rf ${WORK_DIR}/$board_name/mkimg-eswin
+    mkdir -p "${WORK_DIR}/$board_name" || return 1
+    rm -rf "${WORK_DIR}/$board_name/mkimg-eswin" || return 1
     if [ -d $WORK_DIR/source/mkimg-eswin ];then
         rsync -au --chmod=u=rwX,go=rX  --exclude .git --exclude .hg --exclude .bzr --exclude CVS $WORK_DIR/source/mkimg-eswin ${WORK_DIR}/${board_name}/
     else
@@ -96,7 +103,7 @@ function make_secure_boot(){
     fi
     cp -r ${WORK_DIR}/$board_name/output/secure/*.deb ${WORK_DIR}/$board_name/mkimg-eswin
     cp ${WORK_DIR}/$board_name/output/secure/rootfs.cpio.gz ${WORK_DIR}/$board_name/mkimg-eswin
-    cd ${WORK_DIR}/$board_name/mkimg-eswin
+    cd "${WORK_DIR}/$board_name/mkimg-eswin" || return 1
     chmod +x *.sh
     sudo ./mkboot.sh
     mkdir -p ${WORK_DIR}/${board_name}/output/
@@ -125,13 +132,12 @@ function make_kernel()
         make eic7700_dbg_defconfig
     else
         # make eic7700_defconfig
-        make eic7700_TUN_defconfig
+        make eic7700_TUN_defconfig || return 1
     fi
-    #make win2030_defconfig
-    make -j$(nproc) bindeb-pkg LOCALVERSION="-eic7x"
+    make -j${JOBS:-$(nproc)} bindeb-pkg LOCALVERSION="-eic7x" || return 1
     mkdir -p ${WORK_DIR}/${board_name}/output/
     rm -rf ${WORK_DIR}/${board_name}/output/linux*.deb
-    mv -v ../*.deb ${WORK_DIR}/${board_name}/output/
+    mv -v ../linux*_"${KDEB_PKGVERSION}"_riscv64.deb ${WORK_DIR}/${board_name}/output/ || return 1
     cd ${WORK_DIR}/${board_name}/output
     ls -l
 }
@@ -140,7 +146,6 @@ function make_secure_kernel()
 {
     echo "start compile kernel"
     mkdir -p ${WORK_DIR}/$board_name
-    #替换 rootfs.cpio.gz时需要取消注释，删除后重新编译
     rm -rf ${WORK_DIR}/${board_name}/secure-linux-eswin
     if [ ! -d $WORK_DIR/source/secure-linux-eswin ];then
 	git clone --depth=1 -b ${RELEASE_TAG}   https://github.com/eswincomputing/linux-stable.git    $WORK_DIR/source/secure-linux-eswin
@@ -151,26 +156,15 @@ function make_secure_kernel()
     if [ ! -z $1 ];then
         make eic7700_dbg_defconfig
     else
-        make eic7700_defconfig
+        make eic7700_defconfig || return 1
     fi
-    #make win2030_defconfig
-    #拷贝配置文件覆盖(或者手动关闭SMP)
-    # cp -f ${WORK_DIR}/secure_linuxconfig-tailscale .config
-    # cp -f ${WORK_DIR}/secure_linuxconfig .config
-    # cp -f ${WORK_DIR}/secure_linuxconfig-SMP .config
-
-    # for vmliunx and image
-    # make -j$(nproc) vmlinux LOCALVERSION="-eic7x" all
-
-    make -j$(nproc) bindeb-pkg LOCALVERSION="-eic7x"
+    make -j${JOBS:-$(nproc)} bindeb-pkg LOCALVERSION="-eic7x" || return 1
     rm -rf ${WORK_DIR}/${board_name}/output/secure/
     mkdir -p ${WORK_DIR}/${board_name}/output/secure
-    mv -v ../*.deb ${WORK_DIR}/${board_name}/output/secure
+    mv -v ../linux*_"${KDEB_PKGVERSION}"_riscv64.deb ${WORK_DIR}/${board_name}/output/secure || return 1
     cp  vmlinux ${WORK_DIR}/${board_name}/output/secure
-    # cp rootfs.cpio.gz ${WORK_DIR}/${board_name}/output/secure
 
     cd ${WORK_DIR}/${board_name}/output
-    # ./scripts/update_penglaifiles.sh
     
     # cd ${WORK_DIR}/${board_name}/output/secure
     ls -l
@@ -184,11 +178,12 @@ function make_debug_kernel()
 
 function make_all()
 {
+    if [[ $board_name == HF106 && -z ${ROCKOS_TAR:-} && ${ALLOW_LEGACY_ROCKOS:-0} != 1 ]]; then
+        echo "Select a RockOS base system before make_all. See README.md." >&2
+        return 1
+    fi
     echo "start make all"
-    make_bootchain
-    make_kernel
-    make_secure_kernel
-    make_minimal_images
+    make_bootchain && make_kernel && make_secure_kernel && make_minimal_images
 }
 
 print_comple_method()

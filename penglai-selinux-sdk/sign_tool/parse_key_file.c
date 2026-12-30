@@ -17,15 +17,11 @@ int parse_priv_key_file(const char* priv_key_file, unsigned char* priv_key, unsi
 
     printf("\nread pri key file:\n");
     FILE * f = fopen(priv_key_file, "r");
-    if (!f) printf("file is NULL!\n");
+    if (!f) return -1;
     EVP_PKEY *pkey = PEM_read_PrivateKey(f,NULL,NULL,NULL);
     
-    if (!pkey) printf("pkey is NULL!\n");
     fclose(f);
-
-    BIO * bio_fp = BIO_new_fp(stdout,0);
-    EVP_PKEY_print_private(bio_fp, pkey, 0, NULL);
-    BIO_free(bio_fp);
+    if (!pkey) return -1;
 
     /*
      * TODO: 
@@ -40,13 +36,9 @@ int parse_priv_key_file(const char* priv_key_file, unsigned char* priv_key, unsi
     char *line;
     line = (char*)malloc(1024);
     BIO_get_line(bio, line, 1024);
-    printf("line 1:\n");
-    printf("%s", line);
 
     memset(line, 0, 1024);
     BIO_get_line(bio, line, 1024);
-    printf("line 2:\n");
-    printf("%s", line);
     free(line);
 
     long num = BIO_get_mem_data(bio, &line);
@@ -77,6 +69,8 @@ int parse_priv_key_file(const char* priv_key_file, unsigned char* priv_key, unsi
         number_numbers++;
     }
 
+    BIO_free(bio);
+    if (cur != PRIVATE_KEY_SIZE) return -1;
     struct pubkey_t *pubkey = (struct pubkey_t *)pubkey_arg;
     ret = SM2_make_pubkey(priv_key, pubkey->xA, pubkey->yA);
     if(ret != 0){
@@ -315,8 +309,6 @@ void generate_sm2_sig(){
     unsigned char *prikey = malloc(PRIVATE_KEY_SIZE);
     unsigned char *pubkey = malloc(PUBLIC_KEY_SIZE);
     parse_priv_key_file(priv_file, prikey, pubkey);
-    printf("pri:\n");
-    printHex(prikey, PRIVATE_KEY_SIZE);
     printf("pub:\n");
     printHex(pubkey, PUBLIC_KEY_SIZE);
     printf("hash:\n");

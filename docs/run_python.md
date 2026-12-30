@@ -1,8 +1,10 @@
-# Python程序运行示例
+# Python 程序运行示例
+
+本页为可选应用示例。新建的 HF106 根镜像没有预装示例所需的完整环境。使用相同 RISC-V 架构和兼容的运行库打包，按实际网络配置传输文件。首次登录方式见 [HF106 部署说明](HF106.md)。
 
 由于安全环境中资源限制，同时安全环境以运行可信程序为目标，不作为主要开发环境，因此不需要安装完整的依赖环境，主要采取非安全侧开发、按需打包的方式运行安全隔离环境中的程序。
 
-以一个随机数生成程序使用为例，依赖numpy库，在非完全环境编写程序`random_array.py`如下
+以一个随机数生成程序使用为例，依赖numpy库，在非安全环境编写程序`random_array.py`如下
 
 ```python
 import numpy as np
@@ -42,13 +44,13 @@ build  dist  random_array.py  random_array.spec
 运行`pyinstaller`打包后输出大致如下：
 ![run_pyinstaller](./images/run_pyinstaller.png)
 
-将打包后的程序`random_array`拷贝到secure环境（无需完整的python库依赖）中运行
+使用 -F 生成单文件后，将 SECURE_IP 设为安全侧地址，再复制程序。
 
 ```bash
-scp -i <path to secure_rsa> ./dist root@<secure linux ip>:/root
+scp ./dist/random_array "eswin@${SECURE_IP}:/home/eswin/"
 ```
 
-ssh连接到安全隔离环境，执行程序`./dist/random_array/random_array`
+登录安全侧，执行 `~/random_array`。
 输出结果如下：
 
 ![runrandom](./images/run_random.png)

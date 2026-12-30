@@ -4,16 +4,17 @@
 ## 	The file now assumes the kernel located in ../openeuler-kernel,
 ##	if you would like to use your own one, please change the path
 
+CROSS_COMPILE ?= riscv64-linux-gnu-
 obj-m += penglai_linux.o
 penglai_linux-objs := penglai-enclave-driver.o \
 	penglai-enclave.o \
 	penglai-enclave-ioctl.o 
 
 all:
-	make -C ${WORK_DIR}/HF106/linux-eswin CROSS_COMPILE=riscv64-linux-gnu- ARCH=riscv M=$(PWD) modules
+	make -C ${WORK_DIR}/HF106/linux-eswin CROSS_COMPILE=$(CROSS_COMPILE) ARCH=riscv M=$(CURDIR) modules
 
 secure:
-	make -C ${WORK_DIR}/HF106/secure-linux-eswin CROSS_COMPILE=riscv64-linux-gnu- ARCH=riscv M=$(PWD) modules
+	make -C ${WORK_DIR}/HF106/secure-linux-eswin CROSS_COMPILE=$(CROSS_COMPILE) ARCH=riscv M=$(CURDIR) modules
 
 clean:
-	make -C ${WORK_DIR}/HF106/linux-eswin ARCH=riscv M=$(PWD) clean
+	make -C ${WORK_DIR}/HF106/linux-eswin ARCH=riscv M=$(CURDIR) clean

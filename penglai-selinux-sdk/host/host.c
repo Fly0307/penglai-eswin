@@ -3,22 +3,24 @@
 #include <assert.h>
 #include <stdlib.h>
 
-void load_and_run(struct elf_args *enclaveFile, unsigned long bin_loadaddr,
+int load_and_run(struct elf_args *enclaveFile, unsigned long bin_loadaddr,
                   struct elf_args *dtbFile, unsigned long dtb_loadaddr, struct elf_args *cssFile)
 {
     struct PLenclave *enclave = malloc(sizeof(struct PLenclave));
     PLenclave_init(enclave);
 
-    if (PLenclave_load_and_run(enclave, enclaveFile, bin_loadaddr, dtbFile, dtb_loadaddr, cssFile) < 0)
+    int ret = PLenclave_load_and_run(enclave, enclaveFile, bin_loadaddr, dtbFile, dtb_loadaddr, cssFile);
+    if (ret < 0)
     {
         printf("host: failed to create enclave\n");
     }
 
     PLenclave_finalize(enclave);
     free(enclave);
+    return ret;
 }
 
-void attest(unsigned long nonce)
+int attest(unsigned long nonce)
 {
     struct PLenclave *enclave = malloc(sizeof(struct PLenclave));
     struct penglai_enclave_ioctl_attest_tee* attest_param;
@@ -26,7 +28,8 @@ void attest(unsigned long nonce)
     struct tee_sig_message_t* sig_message;
     PLenclave_init(enclave);
 
-    if (PLenclave_attest(enclave, nonce) < 0)
+    int ret = PLenclave_attest(enclave, nonce);
+    if (ret < 0)
     {
         printf("host: failed to attest\n");
         goto out;
@@ -66,6 +69,7 @@ void attest(unsigned long nonce)
 out:
     PLenclave_finalize(enclave);
     free(enclave);
+    return ret;
 }
 
 static bool cmdline_parse(unsigned int argc, char *argv[], int *mode, const char **path)
@@ -246,15 +250,15 @@ int main(int argc, char **argv)
             goto clear_return;
         }
 
-        load_and_run(enclaveFile, bin_loadaddr, dtbFile, dtb_loadaddr, ccsFile);
+        res = load_and_run(enclaveFile, bin_loadaddr, dtbFile, dtb_loadaddr, ccsFile);
     }
     else if(mode == ATTEST)
     {
         printf("Attest tee: \nnonce: %s\n", path[NONCE]);
         unsigned long nonce = strtol(path[NONCE], NULL, 16);
-        attest(nonce);
+        res = attest(nonce);
     }
-    printf("Finished.\n");
+    if (!res) printf("Finished.\n");
 
 clear_return:
     if(enclaveFile){
@@ -265,5 +269,9 @@ clear_return:
         elf_args_destroy(dtbFile);
         free(dtbFile);
     }
-    return 0;
+    if (ccsFile) {
+        elf_args_destroy(ccsFile);
+        free(ccsFile);
+    }
+    return res;
 }

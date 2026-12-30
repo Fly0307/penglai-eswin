@@ -27,7 +27,7 @@ const char *path[8] = {NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL};
  */
 int load_secure_linux(enclave_css_t *enclave_css)
 {
-    int ret = 0;
+    int ret = -1;
     struct elf_args *enclaveFile = NULL, *dtbFile = NULL;
     struct penglai_enclave_user_param* user_param;
 
@@ -319,7 +319,11 @@ int main(int argc, char* argv[])
 
         // parse private key, sign and verify
         unsigned char *private_key = (unsigned char *)malloc(PRIVATE_KEY_SIZE);
-        parse_priv_key_file(path[KEY], private_key, enclave_css.user_pub_key);
+        if (!private_key || parse_priv_key_file(path[KEY], private_key, enclave_css.user_pub_key)) {
+            free(private_key);
+            fprintf(stderr, "Cannot load signing key\n");
+            goto clear_return;
+        }
         sign_sec_linux((void *)(enclave_css.signature), enclave_css.enclave_hash, HASH_SIZE, private_key);
 
         printf("[sign_enclave] signature:\n");
@@ -327,8 +331,7 @@ int main(int argc, char* argv[])
         // generate_signature_DER("sig-der", enclave_css.signature);
         printf("[sign_enclave] enclave hash:\n");
         printHex(enclave_css.enclave_hash, HASH_SIZE);
-        printf("[sign_enclave] private_key: \n");
-        printHex(private_key, PRIVATE_KEY_SIZE);
+        free(private_key);
         printf("[sign_enclave] public_key: \n");
         printHex(enclave_css.user_pub_key, PUBLIC_KEY_SIZE);
         printf("begin verify\n");
@@ -341,7 +344,7 @@ int main(int argc, char* argv[])
         }
 
         // generate out
-        write_data_to_file(path[OUTPUT], "wb", (unsigned char *)&enclave_css, sizeof(enclave_css_t), 0);
+        res = write_data_to_file(path[OUTPUT], "wb", (unsigned char *)&enclave_css, sizeof(enclave_css_t), 0);
 
         //dump
         // if(path[DUMPFILE] != NULL && dump_enclave_metadata(path[OUTPUT], path[DUMPFILE]) == false)
@@ -417,8 +420,8 @@ int main(int argc, char* argv[])
     //         goto clear_return;
     //     }
     // }
-    printf("Succeed.\n");
+    if (!res) printf("Succeed.\n");
 
 clear_return:
-    return 0;
+    return res;
 }
