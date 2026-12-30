@@ -1,4 +1,30 @@
-HF106 双 Linux 制镜
+# HF106 烧录 boot 和 root 分区
+先按厂商手册备份和核对已有分区表。以下示例仅适用于已有 boot 和 root 分区的 eMMC。
+将 T 替换为同一批构建时间戳。boot 至少 100 MiB，root 至少 5 GiB。
+安全侧的 secure-root-HF106-T.ext4 单独写到 SATA 第一分区，至少 4000 MiB。
+-> in uboot
+fastboot usb 0
+
+-> host
+fastboot flash boot boot-HF106-T.ext4
+fastboot flash root root-HF106-T.ext4
+
+-> in boot
+boot
+
+登录用户 eswin，普通侧口令见 normal-T.password，安全侧口令见 secure-T.password。
+
+# mkrootfs.sh（旧入口，HF106 构建请看下节）
+需要在debian环境下运行
+
+依赖：
+sudo apt install -y gdisk dosfstools build-essential autoconf automake autotools-dev ninja-build make \
+                                  libncurses-dev gawk flex bison openssl libssl-dev tree \
+                                  gcc-riscv64-linux-gnu gfortran-riscv64-linux-gnu libgomp1-riscv64-cross \
+                                  qemu-user-static binfmt-support mmdebstrap
+
+
+# HF106 双 Linux 制镜
 
 从主仓库根目录用 Bash 加载 setenv.sh，选 4。make_minimal_images 在本板型调用
 hf106-images.sh 和 hf106-root.sh。mkrootfs_minimal.sh、mkboot.sh 和桌面版是旧入口，

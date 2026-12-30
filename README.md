@@ -1,6 +1,15 @@
-# Penglai 双 Linux · HiFive Premier P550 / HF106
+# Penglai-secure-world
+## RISC-V TEE 安全/非安全世界模型
 
-本分支在主仓库 `6acb804` 的基础上将四个物理 hart 按 3+1 分配。普通 Linux 先从 eMMC 启动。普通侧用户执行 `run.sh` 后，驱动装载安全内核及设备树，OpenSBI 在 hart 3 上度量、验签并检查授权公钥，成功后进入安全 Linux，挂载 SATA 第一分区。
+实现安全/非安全世界间内存隔离，为安全世界提供设备安全能力。在安全世界中运行Linux，从而实现对现有成熟Linux程序的后向兼容。
+
+![alt arch.png](images/arch.png)
+
+## 仓库结构
+
+需要编译的 Artifacts 包括 opensbi 固件、 normal Linux minimal镜像和secure Linux镜像。
+
+本分支适用于 HF106 的 3+1 配置。整板冷启动由 hart 0 引导。普通 Linux 运行后，用户执行 `./run.sh`，由安全域的 hart 3 度量和验证安全内核、设备树及其加载地址。两阶段的串口日志和核对方法见 [HF106 部署说明](docs/HF106.md)。
 
 | 项目 | 普通 Linux | 安全 Linux |
 |---|---|---|
@@ -10,69 +19,219 @@
 | 控制台 | UART3，115200 8N1 | UART0，115200 8N1 |
 | 内核配置 | `eic7700_TUN_defconfig` | `eic7700_defconfig` |
 
-已完成交叉编译和镜像离线检查。首次上板前阅读[部署和验收说明](docs/HF106.md)。现有测试密钥、历史软件源和设备权限仅适用于隔离实验环境。启动验证范围包括安全内核、DTB 和对应加载地址，不包括 SATA 根文件系统。厂商打包配置为 plain，不能据此确认硬件安全启动。
+## 运行测试
+介绍在HF106 p550开发板上的部署并测试的过程。
+### 代码仓库初始化
 
-## 获取源码
+克隆代码仓库，更新子模块，并安装编译所需依赖。
 
-本分支包含主仓库及四个子模块的新提交。若使用离线增量包，先按包内说明导入五个提交。若使用已同步这些提交的仓库，在新检出根目录执行以下命令。
+下面以离线增量包为例。若已经检出本分支并同步了四个子模块，跳过导入步骤。新检出中将 `/absolute/path/to` 替换为增量包解压位置。
 
 ```bash
+git clone https://github.com/Fly0307/penglai-eswin.git
+cd penglai-eswin
+git switch --detach 6acb804
 git submodule update --init --recursive
+bash /absolute/path/to/p550-3plus1-2g/import.sh
 git submodule status
 ```
 
-检查上面输出行首没有 `-`、`+` 或 `U`。本次对应的提交如下。不要把子模块切到各自远端的最新分支，也不要重复套用旧补丁包。
+确保本地有相关的交叉编译工具，脚本中默认使用riscv64-linux-gnu-gcc(gcc version 11.4.0)
 
-| 目录 | 提交 | 作用 |
-|---|---|---|
-| [source/uboot-eswin](source/uboot-eswin) | `ce13383810` | 板级初始化、OpenSBI 域和 hart 分配 |
-| [source/opensbi-eswin](source/opensbi-eswin) | `e7eadc6` | 安全启动、内存范围和固件打包依赖 |
-| [source/linux-eswin](source/linux-eswin) | `334b3ca74c0f` | 普通侧 SMP、中断和预留内存 |
-| [source/secure-linux-eswin](source/secure-linux-eswin) | `c41604f61950` | 安全侧物理 hart 3、2 GiB 和 SATA 启动 |
+使用 Bash，按[制镜说明](source/mkimg-eswin/readme.txt)安装依赖。若实际工具前缀为 `riscv64-unknown-linux-gnu-`，在加载环境前设置 `export CROSS_COMPILE=riscv64-unknown-linux-gnu-`。加载环境后用 `"${CROSS_COMPILE}gcc" -dumpmachine` 检查目标为 RISC-V 64 位 Linux，再确认目标 libc 和 ABI 匹配。本次仅验证了默认工具链。`gpu` 与 `gnu` 拼写不同，请按实际编译器文件名核对。
 
-## 构建
+主要的编译指令都已通过脚本实现，进入工作目录`penglai-eswin`按照如下指令依次运行实现在本地编译。
 
-使用 x86-64 Linux 和 Bash，在路径不含空格的干净检出中构建。脚本会重建 HF106 下的部分目录。源码修改放在 source 和 SDK 中。依赖、基础系统选择和历史镜像源的限制见[制镜说明](source/mkimg-eswin/readme.txt)。
+原版预编译镜像下载链接：https://ipads.se.sjtu.edu.cn:1313/d/616ab288e0154390856e/
+旧镜像仅供原配置参考，请勿与本分支的固件或分区镜像混用。
+
+### 编译opensbi固件
+
+在仓库根目录执行，菜单选择 `4`（HF106）。后续步骤在同一个 Bash 会话中依次执行，避免两套内核同时打包。
 
 ```bash
-export CROSS_COMPILE=riscv64-linux-gnu-
-export JOBS=12
-source ./setenv.sh       # 选择 4，HF106
-make_bootchain && make_kernel && make_secure_kernel
+source setenv.sh
+cd ${WORK_DIR}
+make_bootchain
 ```
 
-接下来二选一准备基础系统。优先使用已核验来源、符合本项目布局的 riscv64 RockOS 基础 tar。
+编译后目录`HF106/output`中产物如下：
+```
+bootloader_HF106.bin
+fw_payload.bin
+u-boot.bin
+u-boot.dtb
+```
+
+
+### 编译normal linux
 
 ```bash
+cd ${WORK_DIR}
+make_kernel
+```
+
+编译后目录`HF106/output`中产物如下：
+```
+linux-headers-6.6.18-eic7x_6.6.18-{build_date}+_riscv64.deb
+linux-image-6.6.18-eic7x_6.6.18-{build_date}+_riscv64.deb
+linux-libc-dev_6.6.18-{build_date}+_riscv64.deb
+```
+
+
+### 编译secure linux
+
+本分支的安全 Linux 使用 SATA 第一分区 `/dev/sda1`。本步只编译内核和模块，下一步生成根文件系统。原来的 `rootfs.cpio.gz` 下载与复制步骤仅适用于旧版内置文件系统。
+
+```bash
+cd ${WORK_DIR}
+make_secure_kernel
+```
+
+编译后目录`HF106/output/secure`中产物如下：
+```bash
+linux-headers-6.6.18-eic7x_6.6.18-{build_date}+_riscv64.deb
+linux-image-6.6.18-eic7x_6.6.18-{build_date}+_riscv64.deb
+linux-libc-dev_6.6.18-{build_date}+_riscv64.deb
+vmlinux
+```
+
+### 制作启动镜像和文件系统镜像
+
+准备已核验来源的 riscv64 RockOS 基础 tar，要求见[制镜说明](source/mkimg-eswin/readme.txt)。脚本从同一份基础系统分别制作两侧 rootfs。它会自动生成 Git 忽略的 `source/penglai-files/`，包含驱动、SDK 程序、安全内核、DTB 和[签名文件](penglai-selinux-sdk/sign_tool/README.md)，无需从其他机器复制。
+
+没有基础 tar 时，隔离测试环境可将下面的 `export ROCKOS_TAR=...` 替换为 `unset ROCKOS_TAR` 和 `export ALLOW_LEGACY_ROCKOS=1`。旧版 20240830 快照签名密钥已过期，此路径使用 `trusted=yes`，跳过软件源签名验证。
+
+```bash
+cd ${WORK_DIR}
 export ROCKOS_TAR=/absolute/path/to/base.tar
-```
-
-若在隔离实验环境复现原始 RockOS 20240830 快照，且接受旧源使用 `trusted=yes` 的风险，可以改用下面的方式。该快照的历史签名公钥已过期。
-
-```bash
-unset ROCKOS_TAR
-export ALLOW_LEGACY_ROCKOS=1
-```
-
-保持同一 Bash 会话。基础系统变量也可以在执行 `make_all` 前设置。两个内核的打包目录相邻，使用默认串行流程。
-
-```bash
 make_minimal_images
-cd "$WORK_DIR"
-ls -l HF106/output/
-# 用同一批镜像文件名中的时间戳替换下方示例
-bash scripts/check_hf106.sh 20261230-152815
 ```
 
-`make_minimal_images` 自动生成 `source/penglai-files/`，不需要从别的机器复制。目录被 Git 忽略。驱动分别用两套内核构建，SDK 使用目标交叉编译器，[签名工具](penglai-selinux-sdk/sign_tool/README.md)使用构建机 GCC。生成的 `secure_img.img` 是安全内核，另有独立 SATA 根分区镜像。旧 README 的 CPIO 下载、手动拷贝和 `make_secure_boot` 流程不适用于此分支。
+编译后目录`HF106/output`中产物如下：
+```bash
+boot-HF106-{build_date}-{build_time}.ext4
+root-HF106-{build_date}-{build_time}.ext4
+secure-root-HF106-{build_date}-{build_time}.ext4
+normal-{build_date}-{build_time}.password
+secure-{build_date}-{build_time}.password
+```
 
-## 部署入口
-
-`HF106/output/` 下的 `bootloader_HF106.bin`、`boot-HF106-*.ext4`、`root-HF106-*.ext4` 与 `secure-root-HF106-*.ext4` 需要成套使用。两个系统分别生成随机初始口令，用户名均为 `eswin`。按[分区和登录说明](docs/HF106.md)确认板端布局并备份后再部署。普通侧登录后执行以下命令。
+用同一批镜像的实际时间戳替换示例值，执行离线检查。
 
 ```bash
-cd /home/eswin/penglai
-./run.sh
+cd "$WORK_DIR"
+bash scripts/check_hf106.sh 20261230-154306
 ```
 
-观察 UART0 和 UART3，根据验签日志、物理 hart、内存范围和实际挂载点判断是否启动成功。另见[Python 应用示例](docs/run_python.md)。
+### 镜像烧录启动
+
+参考文档《开发板镜像安装与升级手册_CN_v1.2.pdf》进行烧录
+
+先备份并核对分区容量。普通侧 eMMC 的 boot 和 root 分别需要至少 100 MiB 和 5 GiB，安全侧 SATA 第一分区至少 4000 MiB。三个 ext4 都是分区镜像。固件与分区的对应关系见[部署说明](docs/HF106.md)。
+
+1. 上电正常启动后会进入到normal Linux的终端登录界面中。两侧用户名均为 `eswin`，初始口令分别见构建机上的 `normal-*.password` 与 `secure-*.password`。首次登录后改密。
+2. 进入终端后位于`/home/eswin`目录下，可以查看到当前目录有一个`penglai`目录，包含secure linux的镜像、penglai驱动和相关启动程序
+    ```bash
+    eswin@hf106-normal:~$ ls
+    penglai
+    eswin@hf106-normal:~$ cd penglai/
+    eswin@hf106-normal:~/penglai$ ls
+    ccs-file                        get_secretkey  host
+    eic7700-hifive-premier-p550.dtb  run.sh         secure_img.img
+    penglai_linux.ko                test.sh        penglai_secure.ko
+    ```
+3. 启动secure linux
+    ```bash
+    eswin@hf106-normal:~/penglai$ ./run.sh
+    [sudo] password for eswin:
+    ……
+    ```
+    ![board](images/board.png)
+    ![normal_secure shell](images/normal_secure.png)
+    左侧为secure linux环境（使用uart0），右侧为normal linux环境（使用uart3）
+
+    `run.sh` 成功返回只说明普通侧请求已提交。请在串口确认验签成功、安全 Linux 进入登录界面并挂载 SATA 根分区。
+
+4. 两侧网络互通且安全侧 SSH 服务已配置时，可从普通侧连接。将 `SECURE_IP` 设置为安全侧实际地址。
+    ```bash
+    ssh "eswin@${SECURE_IP}"
+    ```
+
+5. 在secure侧执行简单的java程序（需自行安装 Java 和示例）。
+    ```plain
+    #cd ~/
+    #java HelloWorld
+    Hello,World!
+    ```
+
+## secure Linux安全连接和通信
+
+当前最小系统可通过串口运行 `ip -br addr` 查看地址，再检查 `systemctl status ssh`。请为部署单独配置网络和 SSH 密钥。
+
+<details>
+<summary>旧版 CPIO 镜像的静态网络与重新打包示例（仅供维护旧版时参考）</summary>
+
+secure Linux文件系统下载：https://ipads.se.sjtu.edu.cn:1313/f/c0ec5102ece64f6dabb4/
+
+下面是旧版带 SSH、OpenJDK 的文件系统示例，固定 IP 只适用于原实验网络。请在独立的临时环境中处理已核验的归档，保留原文件属主与权限。
+
+```
+eth0
+ip 192.168.28.117
+netmask 255.255.240.0
+gateway 192.168.16.1
+
+#/etc/resolv.conf
+nameserver 192.168.10.1
+nameserver 223.5.5.5
+```
+如果需要修改，可按照下述操作重新配置：
+```bash
+#下载secure Linux文件系统镜像
+cd ${WORK_DIR}
+wget -O rootfs.cpio.gz https://ipads.se.sjtu.edu.cn:1313/f/c0ec5102ece64f6dabb4/?dl=1
+gunzip ./rootfs.cpio.gz
+
+mkdir -p secure_fs && cd secure_fs
+sudo cpio -id --no-absolute-filenames < ../rootfs.cpio
+
+#根据需要修改，配置下述网络启动设置
+sudoedit etc/init.d/S60plconf
+# 以下内容为配置文件片段
+ip_address="192.168.28.117"
+netmask="255.255.240.0"
+gateway="192.168.16.1"
+route=" 192.168.16.1"
+DNS_1="192.168.10.1"
+DNS_2="223.5.5.5"
+
+
+#重新打包镜像
+sudo find . | sudo cpio -o -H newc | gzip > ../rootfs.cpio.gz
+```
+也可按照上述过程，配置secure Linux中的其他设置，如ssh连接设置(`etc/ssh/sshd_config`)、连接认证(`root/.ssh/authorized_keys`)等
+
+旧版打包后将 `rootfs.cpio.gz` 复制到对应旧分支的 `source/secure-linux-eswin/`，按该分支流程重新编译。
+
+</details>
+
+## 运行python程序
+
+旧版曾经提供了一个含有Python环境的secure 镜像：https://ipads.se.sjtu.edu.cn:1313/f/56dc252e21204e7581e6/
+
+[安全环境python程序运行说明](./docs/run_python.md)
+
+对应版本为`python3.11.10`,python包含以下基础库
+```bash
+Package            Version
+------------------ ----------
+certifi            2023.11.17
+charset-normalizer 3.3.2
+idna               3.6
+pip                23.3.2
+requests           2.31.0
+setuptools         69.0.3
+urllib3            2.0.7
+```
+使用 pip 安装依赖前，先检查板端时间和网络配置。

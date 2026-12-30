@@ -166,15 +166,7 @@ long penglai_enclave_ioctl(struct file *filep, unsigned int cmd, unsigned long a
         return -EFAULT;
     }
 
-    dprintk("KERNEL MODULE : ioctl sign random data, ioctl_data: %p _pa(ioctl_data): %lx\n", ioctl_data, __pa(ioctl_data));
-    dprintk("KERNEL MODULE : ioctl sign random data, ioctl_data size: %d\n", ioc_size); 
-    dprintk("KERNEL MODULE : ioctl sign random data\n");
-    dprintk("KERNEL MODULE : ioctl_data: /n");
-    for(int i = 0; i < ioc_size; i += 16)
-    {
-        printHex((unsigned char *)(ioctl_data + i), (ioc_size - i < 16) ? (ioc_size - i) : 16);
-    }
-
+    dprintk("KERNEL MODULE : ioctl cmd=%#x, ioctl_data size=%d\n", cmd, ioc_size);
 
     switch (cmd)
     {

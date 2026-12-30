@@ -20,6 +20,11 @@ extract() {
 for img in "$boot" "$root" "$secure"; do
     e2fsck -fn "$img"
 done
+test "$(stat -c %s "$root")" -eq $((5 * 1024 ** 3))
+test "$(stat -c %s "$secure")" -eq $((4000 * 1024 ** 2))
+for option in BT SERIAL_DEV_BUS CRYPTO_AES CRYPTO_SHA256; do
+    grep -qx "CONFIG_$option=y" secure-linux-eswin/.config
+done
 extract "$boot" "/vmlinuz-$version" vmlinuz
 cmp "$tmp/vmlinuz" linux-eswin/arch/riscv/boot/Image.gz
 extract "$boot" "/initrd.img-$version" initrd
@@ -79,6 +84,7 @@ for blob, expected in [(normal, {0, 1, 2}), (secure, {3})]:
     online = {int(get(blob, n, 'reg'), 16) for n in nodes if get(blob, n, 'status', 's') == 'okay'}
     assert online == expected, online
     assert get(blob, '/soc/sata@0x50420000', 'status', 's') == ('okay' if blob == secure else 'disabled')
+    assert get(blob, '/soc/mbox@50a00000', 'status', 's') == ('okay' if blob == normal else 'disabled')
     assert get(blob, '/soc/mmc@50450000', 'status', 's') == ('okay' if blob == normal else 'disabled')
 assert get(normal, '/reserved-memory/reservedtmemory@c0000000', 'reg') == '0 c0000000 0 80000000'
 assert get(secure, '/memory@c0000000', 'reg') == '0 c0000000 0 80000000'

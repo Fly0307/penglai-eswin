@@ -75,6 +75,7 @@ UBOOT
     umount root/boot
     mkfs.ext4 -q -O ^metadata_csum -U "$boot_uuid" -d boot "boot-HF106-$stamp.ext4" 100M
     prefix=root
+    size=5G
 else
     echo '/dev/sda1 / ext4 errors=remount-ro 0 1' >root/etc/fstab
     # The signed kernel is loaded by the normal host. Only modules are needed on SATA.
@@ -83,9 +84,10 @@ else
     cp -a "inputs/unpacked/lib/modules/$version" root/usr/lib/modules/
     install -m 644 inputs/penglai-files/penglai_secure.ko root/home/eswin/
     prefix=secure-root
+    size=4000M
     uuid=$(cat /proc/sys/kernel/random/uuid)
 fi
 umount root/proc
 umount -R root/dev
-mkfs.ext4 -q -O ^metadata_csum -U "$uuid" -d root "$prefix-HF106-$stamp.ext4" 4000M
+mkfs.ext4 -q -O ^metadata_csum -U "$uuid" -d root "$prefix-HF106-$stamp.ext4" "$size"
 tar cSf - ./*.ext4 >&4

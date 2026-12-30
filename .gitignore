@@ -5,3 +5,11 @@ secure_fs/
 *.cpio
 
 mnt/
+2-2core/*
+3-1core/*
+s1-n3-tailscale/
+s2-n2-tailscale/
+s3-n1-tailscale/
+CIPHER/
+source/secure-linux-eswin-0721/
+source/secure-linux-eswin-new/

@@ -16,15 +16,17 @@ function make_bootchain()
     rm -rf ${WORK_DIR}/$board_name/uboot-eswin
     # rm -rf ${WORK_DIR}/$board_name/opensbi-eswin
     rm -rf ${WORK_DIR}/$board_name/firmware-eswin
-    if [ ! -d $WORK_DIR/source/uboot-eswin ];then
-        git clone -b ${RELEASE_TAG} https://github.com/eswincomputing/u-boot.git $WORK_DIR/source/uboot-eswin
+    if [[ ! -f "$WORK_DIR/source/uboot-eswin/Makefile" ]]; then
+        echo "Missing source/uboot-eswin. Initialize the pinned submodules." >&2
+        return 1
     fi
-    rsync -au --chmod=u=rwX,go=rX  --exclude .git --exclude .hg --exclude .bzr --exclude CVS $WORK_DIR/source/uboot-eswin ${WORK_DIR}/${board_name}/
-    if [ ! -d $WORK_DIR/source/opensbi-eswin ];then
-        git clone -b ${RELEASE_TAG} https://github.com/eswincomputing/opensbi.git $WORK_DIR/source/opensbi-eswin
+    rsync -a --chmod=u=rwX,go=rX  --exclude .git --exclude .hg --exclude .bzr --exclude CVS $WORK_DIR/source/uboot-eswin ${WORK_DIR}/${board_name}/ || return 1
+    if [[ ! -f "$WORK_DIR/source/opensbi-eswin/Makefile" ]]; then
+        echo "Missing source/opensbi-eswin. Initialize the pinned submodules." >&2
+        return 1
     fi
-    rsync -au --chmod=u=rwX,go=rX  --exclude .git --exclude .hg --exclude .bzr --exclude CVS $WORK_DIR/source/opensbi-eswin ${WORK_DIR}/${board_name}/
-    rsync -au --chmod=u=rwX,go=rX  --exclude .git --exclude .hg --exclude .bzr --exclude CVS $WORK_DIR/source/firmware-eswin ${WORK_DIR}/${board_name}/
+    rsync -a --chmod=u=rwX,go=rX  --exclude .git --exclude .hg --exclude .bzr --exclude CVS $WORK_DIR/source/opensbi-eswin ${WORK_DIR}/${board_name}/ || return 1
+    rsync -a --chmod=u=rwX,go=rX  --exclude .git --exclude .hg --exclude .bzr --exclude CVS $WORK_DIR/source/firmware-eswin ${WORK_DIR}/${board_name}/ || return 1
     #uboot
     cd ${WORK_DIR}/${board_name}/uboot-eswin/
     make ${uboot_config} || return 1
@@ -68,7 +70,7 @@ function make_minimal_images()
     mkdir -p "${WORK_DIR}/$board_name" || return 1
     rm -rf "${WORK_DIR}/$board_name/mkimg-eswin" || return 1
     if [ -d $WORK_DIR/source/mkimg-eswin ];then
-        rsync -au --chmod=u=rwX,go=rX  --exclude .git --exclude .hg --exclude .bzr --exclude CVS $WORK_DIR/source/mkimg-eswin ${WORK_DIR}/${board_name}/
+        rsync -a --chmod=u=rwX,go=rX  --exclude .git --exclude .hg --exclude .bzr --exclude CVS $WORK_DIR/source/mkimg-eswin ${WORK_DIR}/${board_name}/
     else
         tar -xf $WORK_DIR/source/mkimg-eswin.tar.gz -C ${WORK_DIR}/${board_name}
     fi
@@ -97,7 +99,7 @@ function make_secure_boot(){
     mkdir -p "${WORK_DIR}/$board_name" || return 1
     rm -rf "${WORK_DIR}/$board_name/mkimg-eswin" || return 1
     if [ -d $WORK_DIR/source/mkimg-eswin ];then
-        rsync -au --chmod=u=rwX,go=rX  --exclude .git --exclude .hg --exclude .bzr --exclude CVS $WORK_DIR/source/mkimg-eswin ${WORK_DIR}/${board_name}/
+        rsync -a --chmod=u=rwX,go=rX  --exclude .git --exclude .hg --exclude .bzr --exclude CVS $WORK_DIR/source/mkimg-eswin ${WORK_DIR}/${board_name}/
     else
         tar -xf $WORK_DIR/source/mkimg-eswin.tar.gz -C ${WORK_DIR}/${board_name}
     fi
@@ -122,10 +124,11 @@ function make_kernel()
     echo "start compile kernel"
     mkdir -p ${WORK_DIR}/$board_name
     # rm -rf ${WORK_DIR}/${board_name}/linux-eswin
-    if [ ! -d $WORK_DIR/source/linux-eswin ];then
-	git clone --depth=1 -b ${RELEASE_TAG}   https://github.com/eswincomputing/linux-stable.git    $WORK_DIR/source/linux-eswin
+    if [[ ! -f "$WORK_DIR/source/linux-eswin/Makefile" ]]; then
+        echo "Missing source/linux-eswin. Initialize the pinned submodules." >&2
+        return 1
     fi
-    rsync -au --chmod=u=rwX,go=rX  --exclude .git --exclude .hg --exclude .bzr --exclude CVS $WORK_DIR/source/linux-eswin ${WORK_DIR}/${board_name}/
+    rsync -a --chmod=u=rwX,go=rX  --exclude .git --exclude .hg --exclude .bzr --exclude CVS $WORK_DIR/source/linux-eswin ${WORK_DIR}/${board_name}/ || return 1
     cd ${WORK_DIR}/${board_name}/linux-eswin
     export KDEB_PKGVERSION="$(make kernelversion)-$(date "+%Y.%m.%d.%H.%M")+"
     if [ ! -z $1 ];then
@@ -146,11 +149,11 @@ function make_secure_kernel()
 {
     echo "start compile kernel"
     mkdir -p ${WORK_DIR}/$board_name
-    rm -rf ${WORK_DIR}/${board_name}/secure-linux-eswin
-    if [ ! -d $WORK_DIR/source/secure-linux-eswin ];then
-	git clone --depth=1 -b ${RELEASE_TAG}   https://github.com/eswincomputing/linux-stable.git    $WORK_DIR/source/secure-linux-eswin
+    if [[ ! -f "$WORK_DIR/source/secure-linux-eswin/Makefile" ]]; then
+        echo "Missing source/secure-linux-eswin. Initialize the pinned submodules." >&2
+        return 1
     fi
-    rsync -au --chmod=u=rwX,go=rX  --exclude .git --exclude .hg --exclude .bzr --exclude CVS $WORK_DIR/source/secure-linux-eswin ${WORK_DIR}/${board_name}/
+    rsync -a --chmod=u=rwX,go=rX  --exclude .git --exclude .hg --exclude .bzr --exclude CVS $WORK_DIR/source/secure-linux-eswin ${WORK_DIR}/${board_name}/ || return 1
     cd ${WORK_DIR}/${board_name}/secure-linux-eswin
     export KDEB_PKGVERSION="$(make kernelversion)-$(date "+%Y.%m.%d.%H.%M")+"
     if [ ! -z $1 ];then
