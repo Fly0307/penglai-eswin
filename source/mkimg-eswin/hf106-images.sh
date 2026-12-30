@@ -4,6 +4,7 @@ set -euo pipefail
 umask 077
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
+python3 -I hf106-login.py "$tmp"
 base=${ROCKOS_TAR:-"$tmp/rockos.tar"}
 if [[ -z ${ROCKOS_TAR:-} ]]; then
     if [[ ${ALLOW_LEGACY_ROCKOS:-0} != 1 ]]; then
@@ -28,15 +29,16 @@ for side in normal secure; do
     if [[ $side == secure ]]; then packages+=/secure; fi
     kernels=("$packages"/linux-image-6.6.18-eic7x_*.deb)
     [[ ${#kernels[@]} == 1 && -s ${kernels[0]} ]] || exit 1
-    openssl rand -hex 12 > "$tmp/$side.password"
     cp "${kernels[0]}" "$tmp/kernel.deb"
     tar cf "$tmp/inputs.tar" addons firmware rules -C ../ penglai-files \
-        -C "$tmp" kernel.deb "$side.password"
+        -C "$tmp" kernel.deb "$side"
     # Pass files on inherited descriptors. The subordinate UID cannot access $HOME.
     mmdebstrap --unshare-helper unshare --mount --pid --fork --mount-proc \
         bash -c "$(cat hf106-root.sh)" hf106-root "$side" "$stamp" \
         < "$base" 3< "$tmp/inputs.tar" | tar -C "$tmp/images" -xf -
-    install -m 600 "$tmp/$side.password" "$tmp/images/$side-$stamp.password"
+    if [[ -f "$tmp/$side/generated" ]]; then
+        install -m 600 "$tmp/$side/eswin.password" "$tmp/images/$side-$stamp.password"
+    fi
 done
 for partition in boot root secure-root; do
     img="$tmp/images/$partition-HF106-$stamp.ext4"

@@ -42,7 +42,24 @@ fi
 echo "hf106-$side" >root/etc/hostname
 echo "127.0.1.1 hf106-$side" >>root/etc/hosts
 chroot root useradd -m -s /bin/bash -G sudo eswin
-printf 'eswin:%s\n' "$(cat "inputs/$side.password")" | chroot root chpasswd
+login=inputs/$side
+for user in eswin root; do
+    if [[ $user == root && ! -f $login/root.password ]]; then
+        chroot root passwd -l root
+    else
+        { printf '%s:' "$user"; cat "$login/$user.password"; } | chroot root chpasswd
+    fi
+done
+if [[ -f $login/authorized_keys ]]; then
+    install -d -m 700 root/home/eswin/.ssh
+    install -m 600 "$login/authorized_keys" root/home/eswin/.ssh/authorized_keys
+    chroot root chown eswin:eswin /home/eswin/.ssh /home/eswin/.ssh/authorized_keys
+fi
+# Custom logins are for console/sudo. Never expose a preset password over SSH.
+if [[ ! -f $login/generated || -f $login/root.password || -f $login/authorized_keys ]]; then
+    test -s root/etc/ssh/sshd_config
+    sed -i '1i PermitRootLogin no\nAuthenticationMethods publickey\nPasswordAuthentication no\nKbdInteractiveAuthentication no' root/etc/ssh/sshd_config
+fi
 install -m 755 inputs/addons/opt/firstboot.sh root/opt/firstboot.sh
 cp inputs/addons/opt/firstboot.service root/etc/systemd/system/
 chroot root systemctl enable firstboot.service
