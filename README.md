@@ -52,7 +52,7 @@ git submodule status --recursive
 
 ### 编译环境
 
-在 Ubuntu 22.04 x86-64 上用 Bash 构建，选择不含空格的工作路径。按[制镜说明](source/mkimg-eswin/readme.txt)安装依赖。已验证 `riscv64-linux-gnu-gcc` 11.4.0。若实际工具前缀为 `riscv64-unknown-linux-gnu-`，在加载环境前设置 `export CROSS_COMPILE=riscv64-unknown-linux-gnu-`，再核对目标 libc 和 ABI。请按实际编译器文件名区分 `gpu` 与 `gnu`。
+在 Ubuntu 22.04 x86-64 上用 Bash 构建，选择不含空格的工作路径。按[制镜说明](source/mkimg-eswin/readme.txt)安装依赖。已验证 `riscv64-linux-gnu-gcc` 11.4.0。若实际工具前缀为 `riscv64-unknown-linux-gnu-`，在加载环境前设置 `export CROSS_COMPILE=riscv64-unknown-linux-gnu-`。
 
 在仓库根目录执行下列命令，选择 `4`（HF106），后续步骤保持在同一个 Bash 会话中。可按主机资源调整并行度。若切换了内核版本或配置，建议先将旧 `HF106/` 移到工作区外备份，避免构建脚本复用旧文件。
 
