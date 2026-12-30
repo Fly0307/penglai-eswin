@@ -45,14 +45,14 @@
 在新构建的仓库根目录运行，参数取自同批输出文件名。第一个脚本需要 debugfs、fdtget、lsinitramfs 和支持 SM3 的 Python hashlib，第二个还需 RISC-V 交叉工具链和 qemu-system-riscv64。
 
 ```bash
-T=20261230-163612
+T=20261230-211317  # 自行构建时换成实际输出文件的时间戳
 bash scripts/check_hf106.sh "$T"
 bash scripts/check_hf106_early.sh "$T"
 ```
 
 [离线检查](../scripts/check_hf106.sh) 比较固件内嵌 DTB、分区内容和启动参数，并复算 ccs-file 前 32 字节的 SM3 摘要。[早期启动检查](../scripts/check_hf106_early.sh) 使用 QEMU virt 默认固件和跳转程序模拟 a0、a1 与 PC，核对 Linux 打印的内存区间。它只采样早期日志，随后终止虚拟机。虚拟硬件无法覆盖板上 Penglai 验签、PMP、外设或 SATA 根挂载。
 
-本次 `20261230-163612` 的安全 Image 头声明的有效占用结束于 `0xc1a6d000`。QEMU 显示两段固定预留均为 non-reusable，512 MiB CMA 从 `0x120000000` 开始。另用 QEMU 监视器在内存初始化后从 `0x110000000` 回读了 146005 字节，与镜像内 DTB 完全一致。这是一次早期采样，后续仍需做负载测试。
+本次 `20261230-211317` 的安全 Image 头声明的有效占用结束于 `0xc1a6d000`。QEMU 显示两段固定预留均为 non-reusable，512 MiB CMA 从 `0x120000000` 开始。早期批次另用 QEMU 监视器在内存初始化后从 `0x110000000` 回读了 146005 字节，与镜像内 DTB 完全一致。这是一次早期采样，后续仍需做负载测试。
 
 上板冷启动后，先在普通侧用 `sudo cat /proc/iomem` 核对安全区已保留，再执行 `./run.sh`，同时查看两路串口。
 

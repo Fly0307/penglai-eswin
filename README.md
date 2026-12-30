@@ -251,8 +251,6 @@ bash scripts/check_hf106_early.sh 20261230-211317
 <details>
 <summary>旧版 CPIO 镜像的静态网络与重新打包示例（仅供维护旧版时参考）</summary>
 
-secure Linux文件系统下载：https://ipads.se.sjtu.edu.cn:1313/f/c0ec5102ece64f6dabb4/
-
 下面是旧版带 SSH、OpenJDK 的文件系统示例，固定 IP 只适用于原实验网络。请在独立的临时环境中处理已核验的归档，保留原文件属主与权限。
 
 ```
@@ -266,12 +264,10 @@ nameserver 192.168.10.1
 nameserver 223.5.5.5
 ```
 
-如果需要修改，可按照下述操作重新配置：
+维护旧版时，先将已核验的旧版归档 `rootfs.cpio.gz` 放入 `$WORK_DIR`，再执行以下操作。
 
 ```bash
-#下载secure Linux文件系统镜像
 cd "$WORK_DIR"
-wget -O rootfs.cpio.gz https://ipads.se.sjtu.edu.cn:1313/f/c0ec5102ece64f6dabb4/?dl=1
 gunzip ./rootfs.cpio.gz
 
 mkdir -p secure_fs && cd secure_fs
@@ -299,8 +295,6 @@ sudo find . | sudo cpio -o -H newc | gzip > ../rootfs.cpio.gz
 </details>
 
 ## 运行python程序
-
-旧版曾经提供了一个含有Python环境的secure 镜像：https://ipads.se.sjtu.edu.cn:1313/f/56dc252e21204e7581e6/
 
 [安全环境python程序运行说明](./docs/run_python.md)
 
