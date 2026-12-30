@@ -1,9 +1,11 @@
-# HF106 预编译镜像（p550/3plus1-2g，af1f610）
+# HF106 预编译镜像（p550/3plus1-2g，ec39bce）
 https://ipads.sjtu.edu.cn:1313/d/0469a42d0ab14da7a636/
 无需登录 Seafile。下载全部 8 个文件，按 ../../docs/HF106-rootfs.md 第 1 节或随包 README.md 校验、解压。
-本批 T=20261230-202939。无需另做 rootfs。secure-root-HF106-20261230-202939.ext4.zst
+本批 T=20261230-211317。无需另做 rootfs。secure-root-HF106-20261230-211317.ext4.zst
 解压后是 4000 MiB 的安全根文件系统，写入 SATA 第一分区。空盘准备见指南第 5 节。
-禁止把 .zst 直接烧录，禁止把分区镜像写入整盘。下载版的两份初始口令由发布者单独提供。
+禁止把 .zst 直接烧录，禁止把分区镜像写入整盘。
+本批两侧用户名、初始登录和 sudo 密码均为 eswin。root 密码锁定，SSH 仅公钥登录。
+首次启动请在隔离环境分别执行 passwd。两侧均授权了 secure_rsa.pub，部署前请在两侧更换或移除测试公钥，详见指南第 7 节。
 
 # SATA 烧录后离线扩容（可选，首次启动不会自动扩容）
 若第一分区大于 4000 MiB，请在回读比对通过后、接回开发板前，按
@@ -25,7 +27,9 @@ fastboot -S 128M flash root root-HF106-T.ext4
 -> in boot
 boot
 
-登录用户 eswin。自行构建时，普通侧口令见 normal-T.password，安全侧口令见 secure-T.password。
+登录用户 eswin。sudo 验证本侧 eswin 的密码。默认构建时，普通侧口令见 normal-T.password，安全侧口令见 secure-T.password。
+
+制镜前可用 HF106_LOGIN_DIR 分侧设置 eswin 和本地 root 密码、SSH 公钥。见 docs/HF106-rootfs.md 的“自定义登录和 SSH”。
 
 # mkrootfs.sh（旧入口，HF106 构建请看下节）
 需要在debian环境下运行
@@ -48,7 +52,7 @@ hf106-images.sh 和 hf106-root.sh。mkrootfs_minimal.sh、mkboot.sh 和桌面版
 
 sudo apt install git bash rsync build-essential gcc-riscv64-linux-gnu binutils-riscv64-linux-gnu \
     libc6-dev-riscv64-cross bc bison flex libssl-dev libelf-dev libncurses-dev gawk \
-    debhelper dpkg-dev fakeroot device-tree-compiler kmod cpio gzip openssl ca-certificates \
+    debhelper dpkg-dev fakeroot device-tree-compiler kmod cpio gzip openssl openssh-client ca-certificates \
     python3 python3-setuptools swig u-boot-tools mmdebstrap uidmap qemu-user-static \
     binfmt-support util-linux e2fsprogs tar initramfs-tools-core file xz-utils zstd
 
